@@ -55,7 +55,8 @@ class Call:
         while line := answers.readline().strip():
             name, _, value = line.partition(": ")
             about[name] = value
-        self.about = {"CallSid": secrets.token_hex(16), "Caller": fingerprint(about.get("agi_callerid", ""), key)}
+        hidden = about.get("agi_arg_1", "none") not in ("", "none")       # the header Privacy of the call (asterisk/extensions.conf): the number may be there all the same
+        self.about = {"CallSid": secrets.token_hex(16), "Caller": "" if hidden else fingerprint(about.get("agi_callerid", ""), key)}
         self.picked_up = self.talked = False
 
     # --- Asterisk ---

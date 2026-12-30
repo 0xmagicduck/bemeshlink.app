@@ -168,7 +168,7 @@ class TestPrivacyPage(unittest.TestCase):
                 for lang in PRIVACY_PAGES:
                     page = render_privacy(lang, {**cfg, "team": {"enabled": enabled, "phone": {"number": number}}}).replace("\u00a0", " ")
                     self.assertNotRegex(page, r"\{\w+\}\}?")
-                    self.assertEqual([word in page for word in ("ElevenLabs", "Telnyx", 'id="support-phone"', "<code>mi-support-code</code>")], [on] * 4, (lang, enabled, number))
+                    self.assertEqual([word in page for word in ("ElevenLabs", "<strong>OVH SAS</strong>", 'id="support-phone"', "<code>mi-support-code</code>")], [on] * 4, (lang, enabled, number))
                     ids = re.findall(r'id="([\w-]+)"', page)
                     self.assertEqual(anchors.setdefault(on, ids), ids, lang)
                     self.assertLessEqual(set(re.findall(r'href="#([\w-]+)"', page)), set(ids), lang)

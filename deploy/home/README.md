@@ -537,20 +537,19 @@ Un administrateur de Google Workspace peut encore restaurer pendant quelques sem
 
 ### La ligne téléphonique
 
-Les agents peuvent aussi répondre au téléphone, avec Telnyx pour le numéro et ElevenLabs pour l’oreille et la voix. Le lanceur passe toujours `--support-phone`, sauf en répétition, mais la ligne reste fermée tant qu’il manque un de ces trois points :
+Les agents peuvent aussi répondre au téléphone, avec un numéro d’OVH, une passerelle à nous qui décroche et ElevenLabs pour l’oreille et la voix. Le lanceur passe toujours `--support-phone`, sauf en répétition, mais la ligne reste fermée tant qu’il manque un de ces deux points :
 
 - `"number"` dans la section `phone` de `team`, dans `config.json`. Sans lui, le site ne dit pas un mot du téléphone ;
-- `"telnyx_key"` au même endroit : la clé publique de Telnyx, qui prouve que ses requêtes viennent de lui ;
 - `phone.key`, la clé de la ligne, à côté de `mail.key` et avec le même propriétaire. `start.sh` la monte dans `/etc/brumesh/phone.key` ; `MESHINSIGHT_PHONE_KEY_FILE` donne un autre chemin quand l’API tourne sans lui.
 
-`phone.key` suit la même règle que `mail.key`. Ce qu’il faut faire avant de l’ouvrir, dans l’ordre, les filtres de Cloudflare, les appels d’essai et l’arrêt d’urgence : [deploy/phone/README.md](../phone/README.md). Ce que la ligne dit et garde : [docs/support.md](../../docs/support.md#le-téléphone).
+`phone.key` suit la même règle que `mail.key`. Ce qu’il faut faire avant de l’ouvrir, dans l’ordre, la passerelle, les filtres de Cloudflare, les appels d’essai et l’arrêt d’urgence : [deploy/phone/README.md](../phone/README.md). Ce que la ligne dit et garde : [docs/support.md](../../docs/support.md#le-téléphone).
 
-Retirez `phone` de `config.json` avant de remettre une image d’avant la 2.91 : elle refuserait ce réglage et éteindrait toute l’équipe.
+Retirez `phone` de `config.json` avant de remettre une image d’avant la 2.104 : elle refuserait ce réglage et éteindrait toute l’équipe.
 
 | Ligne du journal | Ce qu’elle veut dire |
 |---|---|
 | `Support telephone disabled: …` | La ligne est fermée, et la raison suit. Avec `team.phone.number is empty`, rien n’est en panne : vous n’avez pas donné de numéro. L’équipe répond toujours par écrit. |
-| `Support telephone: a request without the signature of Telnyx was refused` | Une fois par heure au plus. Si l’appelant entend la page de secours dès la première sonnerie, jamais le menu, `telnyx_key` n’est pas la clé publique du compte : `deploy/phone/setup.py --check` l’affiche et voit l’erreur. Si les appels passent, quelqu’un a trouvé l’adresse de la ligne : [changez sa clé](../phone/README.md#ensuite-la-technique). |
+| `Support telephone: a request without the signature of the gateway was refused` | Une fois par heure au plus. Si l’appelant entend « fermé » dès le début, jamais le menu, la passerelle et le site n’ont pas le même `phone.key`, ou l’heure d’une des deux machines a plus de cinq minutes d’écart. Si les appels passent, quelqu’un essaie l’adresse de la ligne : sans la clé, il n’obtient rien. |
 
 ### Google Workspace
 

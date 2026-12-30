@@ -291,7 +291,7 @@ L'équipe IA qui répond aux demandes de `support.py`. Guide : [support.md](supp
 | `guard.py` | Ce qu'on retire avant le modèle, ce qu'on refuse d'envoyer ou de chercher |
 | `store.py` | Le travail et ses étapes, dans la base de `support.py` |
 | `mail.py` | La boîte (IMAP, SMTP, chez Hostinger ou Gmail), qui n'envoie jamais deux fois |
-| `phone.py` | La ligne téléphonique, fermée sans numéro : le menu à touches en TeXML pour Telnyx, puis chaque phrase pour ElevenLabs, dont ce serveur est le modèle ; même base et mêmes contrôles |
+| `phone.py` | La ligne téléphonique, fermée sans numéro : le menu à touches, que joue la passerelle de `deploy/phone/` (Asterisk, ligne OVH), puis chaque phrase pour ElevenLabs, dont ce serveur est le modèle ; même base et mêmes contrôles |
 | `google.py` | Les notes, l'agenda et le registre de l'éditeur dans Google Workspace, que le code seul écrit, avec les droits que `deploy/google/setup.py` a demandés |
 | `secretary.py` | Le secrétariat de l'éditeur dans Telegram (`support.secretary`), que les agents des visiteurs ne connaissent pas : le modèle prépare, l'éditeur touche un bouton, le code exécute, dans la table `desk` |
 | `evals.py` | L'essai payant des consignes (`python3 -m meshinsight.team.evals`, `eval.json`) |

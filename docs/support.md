@@ -323,10 +323,10 @@ Une personne ne peut pas occuper la ligne : 8 appels par jour et 40 minutes en 3
 ### Régler
 
 ```json
-"phone": {"number": "", "telnyx_key": "", "model": "", "max_minutes": 6, "monthly_minutes": 200, "daily_calls": 8}
+"phone": {"number": "", "model": "", "max_minutes": 6, "monthly_minutes": 200, "daily_calls": 8}
 ```
 
-`model` vide : celui de l'équipe. Il faut aussi `serve --support-phone` et le fichier `phone.key`. Pour fermer tout de suite, l'interrupteur de l'équipe, qui arrête aussi le courrier et la page ; pour fermer le téléphone seul, `"number": ""` puis recréez le conteneur, ou désactivez l'application « support-line » chez Telnyx.
+`model` vide : celui de l'équipe. Il faut aussi `serve --support-phone` et le fichier `phone.key`. Pour fermer tout de suite, l'interrupteur de l'équipe, qui arrête aussi le courrier et la page ; pour fermer le téléphone seul, `"number": ""` puis recréez le conteneur, ou `line.sh down` sur la machine de la passerelle.
 
 ### Ce qui est gardé d'un appel
 
@@ -334,10 +334,10 @@ Une personne ne peut pas occuper la ligne : 8 appels par jour et 40 minutes en 3
 |---|---|---|
 | Nous | les paroles | le temps de l'appel |
 | | la demande approuvée, et l'empreinte de son numéro de dossier | comme une demande écrite |
-| | l'empreinte du numéro, l'heure, la durée, la langue ; l'empreinte et l'heure même si l'appelant n'a pas accepté | 35 jours |
+| | l'empreinte du numéro (le numéro lui-même ne sort pas de la passerelle), l'heure, la durée, la langue ; l'empreinte et l'heure même si l'appelant n'a pas accepté | 35 jours |
 | | la preuve de l'accord, sans numéro | 5 ans, comme le demande le contrat d'ElevenLabs |
 | ElevenLabs | le texte de l'appel, jamais le son | 1 jour. Vous pouvez le lire dans son tableau de bord : c'est le seul endroit |
-| Telnyx | le relevé des appels ; la facturation | 90 jours ; 7 ans |
+| OVH | le relevé des appels | le temps que la loi demande aux opérateurs ; OVH ne publie pas de durée pour les appels reçus |
 
 Effacer un appel laisse l'empreinte du numéro et la preuve de l'accord : la ligne le dit. Si vous changez `support.retention_days`, le message enregistré de la touche 0, qui dit quatre-vingt-dix jours, devient faux : [refaites-le](../deploy/phone/README.md#changer-un-message-enregistré).
 

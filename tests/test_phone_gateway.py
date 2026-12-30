@@ -17,9 +17,9 @@ OVH = "0032470000001"       # CALLER, as OVH writes it
 class Asterisk:
     """Answers the commands of AGI. ``keys``: {recording: the keys that its listener types while they hear it}; "gone" hangs up."""
 
-    def __init__(self, keys=None, number=OVH, dial="ANSWER", early=""):
+    def __init__(self, keys=None, number=OVH, dial="ANSWER", early="", privacy=""):
         self.keys, self.dial, self.queue, self.gone = dict(keys or {}), dial, list(early), False
-        self.about, self.did, self.heard, self.out = [f"agi_callerid: {number}\n", "agi_channel: PJSIP/ovh-1\n", "\n"], [], [], []
+        self.about, self.did, self.heard, self.out = [f"agi_callerid: {number}\n", f"agi_arg_1: {privacy}\n", "\n"], [], [], []
 
     def readline(self):
         return self.about.pop(0) if self.about else self.out.pop(0) if self.out else ""
@@ -159,6 +159,12 @@ class GatewayTests(Line):
             asterisk = self.call({"menu-all": "1234567890#"})
         self.assertEqual((asterisk.heard, spoken), ([f"phone-menu-all-{phone.NOTICE}", "spoken"], [("fr", "L’antenne & le câble.")]))
         self.assertFalse(file.exists())
+
+    def test_whoever_hides_their_number_is_nobody(self):
+        self.line()
+        for more in ({}, {"privacy": "none"}, {"privacy": "id"}, {"privacy": "user;id"}, {"number": "anonymous"}):
+            self.call(**more)
+        self.assertEqual([len({client for client, in self.rows(f"SELECT client FROM calls ORDER BY at LIMIT {n} OFFSET {start}")}) for n, start in ((2, 0), (3, 2), (5, 0))], [1, 1, 2])
 
     def test_one_number_has_one_fingerprint(self):
         same = {gateway.fingerprint(number, "k") for number in (OVH, CALLER, "0470000001", "32470000001", "0470 00 00 01")}

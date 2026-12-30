@@ -45,7 +45,7 @@ from . import AGENTS, PHONE_FILE, SPECIALISTS, cast, guard
 from .mind import _passing
 from .office import Dated, _close, _said
 
-NOTICE = "1"                    # version of the recordings (deploy/phone/messages.json): kept with each consent, and in the names of the files
+NOTICE = "2"                    # version of the recordings (deploy/phone/messages.json): kept with each consent, and in the names of the files
 LINE = ("lotte", *SPECIALISTS)  # who may hold the line
 CODE_S, TOLERANCE = 600, 300    # seconds: the life of a code of the page, the age of a signature
 TRIES, KEYS = 3, 6              # wrong codes of a call; times its notice is played again
