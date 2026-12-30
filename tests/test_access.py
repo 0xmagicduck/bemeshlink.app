@@ -411,6 +411,7 @@ class TestPublishedAccess(unittest.TestCase):
             first = page[page.index('class="first-paint"'):page.index('<script id="report"')]
             self.assertEqual(re.findall(r'<a href="([^"]+)"', first), [link["href"] for link in shell_of(page)["about"]])
             self.assertIn({"fr": "/rejoindre", "nl": "/meedoen", "en": "/join"}[lang], re.findall(r'<a href="([^"]+)"', first))
+            self.assertIn({"fr": "https://status.bemeshlink.app/", "nl": "https://status.bemeshlink.app/nl", "en": "https://status.bemeshlink.app/en"}[lang], re.findall(r'<a href="([^"]+)"', first))
             self.assertIn("LoRa", first)
             named = re.findall(r'<script type="application/ld\+json">(.*?)</script>', page)
             self.assertEqual([json.loads(one) for one in named], [{"@context": "https://schema.org", "@type": "WebSite", "name": "Mesh Belgique",
