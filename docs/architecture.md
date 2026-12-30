@@ -424,6 +424,7 @@ Champs ajoutés à `location_estimate` : `sources`, `anchors`, `radius50_km`, `r
 | `frontend/` | Sources du [tableau de bord](#le-tableau-de-bord) |
 | `custom_components/bemeshlink/`, `blueprints/` | Intégration Home Assistant : elle ne lit que l'API publique et a sa propre version. Voir [home-assistant.md](home-assistant.md) |
 | `bbs/` | BBS MeshCore, service séparé (`deploy/bbs/`) |
+| `status/` | page de statut des services, service séparé (`deploy/status/`) |
 | `deploy/` | Mise en production, voir [Déploiements](#déploiements) |
 | `scripts/` | Suite de tests (`run_tests.py`), lancement périodique (`run.sh`, `live.sh`), fabrication des données embarquées, du fond de carte et des modèles 3D (`blender/`), bancs d'essai (`bench_placement.py`, `compare_original.py`) |
 | `tests/` | Voir [Tests et intégration continue](#tests-et-intégration-continue) |
@@ -506,6 +507,7 @@ Le nom de ces fichiers suit leur contenu : le navigateur et Cloudflare les garde
 | Lanceur, configuration et pages optionnelles de cette production | `deploy/home/` (`start.sh`, `run.py`, `lease.py`) | [deploy/home/README.md](../deploy/home/README.md) |
 | Worker GPU | serveur maison | [deploy/vps/README.md](../deploy/vps/README.md#worker-gpu-à-la-maison) |
 | BBS MeshCore | serveur maison | [deploy/bbs/README.md](../deploy/bbs/README.md) |
+| Page de statut des services | second VPS | [deploy/status/README.md](../deploy/status/README.md) |
 | Workers bénévoles et de confiance | n'importe quelle machine avec Docker | [deploy/compute/README.md](../deploy/compute/README.md) |
 | Accès de l'équipe IA à Google Workspace, ligne téléphonique | réglés depuis l'ordinateur du propriétaire ; rien de ces dossiers ne tourne sur le serveur ni n'entre dans l'image | [deploy/google/README.md](../deploy/google/README.md), [deploy/phone/README.md](../deploy/phone/README.md) |
 

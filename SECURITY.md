@@ -60,6 +60,7 @@ Tout le code du dépôt est concerné. Les surfaces exposées, et ce que nous ch
 - le broker MQTT (`/mqtt`, `deploy/doks/chart/files/mosquitto.conf`) : publication ou lecture sans compte, ou hors des droits du compte ;
 - le firmware du T-Deck et sa page d'installation (`/firmware/`, `/flash.html`) : image ou manifeste remplacé ;
 - le BBS MeshCore (`bbs/`), service séparé : session d'administration, texte radio exécuté dans une page ;
+- la page de statut des services (`status/`, status.bemeshlink.app), qui ne reçoit que des lectures et ne garde rien des visiteurs : fichier de la machine lu par une adresse, détail interne montré dans une panne ;
 - le déploiement : `deploy/vps/`, `deploy/home/` (lanceur et configuration de la production) et ce que l'image reprend des anciens dossiers (configuration Caddy `deploy/digitalocean/mesh.caddy`, `deploy/doks/runtime.py`, `Dockerfile`), ainsi que les workflows de `.github/workflows/`.
 
 ### Hors périmètre
@@ -84,5 +85,6 @@ Aucun secret de production n'est dans le dépôt, ni chez GitHub : le déploieme
 |---|---|
 | VPS, `~/.local/share/brumesh-home/` | `runtime.env` (bases, stockage, mots de passe, jetons), `anthropic.key`, `mail.key`, `phone.key`, `google.key`, `telegram.key`, `tunnel.key`, `broker/` (comptes MQTT), `vapid/vapid.pem` (Web Push), `backup.env` (sauvegardes) |
 | Serveur maison | `bbs.env` du BBS et configuration du worker GPU |
+| Second VPS, `~/.config/bemeshlink-status/` | `tunnel.token`, qui n'ouvre que le tunnel de la page de statut |
 
 Le [guide du lanceur](deploy/home/README.md#fichiers-de-configuration) décrit chaque fichier et ses droits. Les clés et `runtime.env` ne sont dans aucune sauvegarde ([guide du VPS](deploy/vps/README.md#ce-qui-est-sauvegardé)) : si l'une fuit, remplacez-la chez son fournisseur, puis recréez le conteneur.

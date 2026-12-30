@@ -90,6 +90,7 @@ La chaîne de traitement est **sources → magasin → analyseur → rapport →
 | toucher au calcul communautaire | `meshinsight/compute/`, `deploy/compute/` |
 | toucher à l'intégration Home Assistant | `custom_components/bemeshlink/`, [docs/home-assistant.md](docs/home-assistant.md#développer) |
 | toucher au BBS MeshCore | `bbs/`, `deploy/bbs/` (service séparé de `meshinsight`) |
+| toucher à la page de statut des services | `status/`, `deploy/status/` (service séparé, déployé à la main) |
 | toucher à la production | `deploy/vps/` et `deploy/home/` (voir leurs README) |
 | comprendre un choix de modélisation | [docs/methode.md](docs/methode.md), [docs/score.md](docs/score.md) et [docs/modele-production.md](docs/modele-production.md) |
 
