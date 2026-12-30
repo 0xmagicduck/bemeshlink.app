@@ -61,7 +61,7 @@
   <dt>Recipients</dt><dd>Cloudflare, which carries all traffic (see <a href="#recipients">providers</a>).</dd>
 </dl>
 <ul>
-  <li>No audience measurement, no advertising. Fonts and libraries are served by the site itself; the only third-party code is Cloudflare's bot-detection script (see <a href="#storage">browser storage</a>).</li>
+  <li>No audience measurement, no advertising. Fonts and libraries are served by the site itself; the pages load no third-party code.</li>
   <li>The basemap is served by the site. If it is missing, the map loads OpenStreetMap tiles (<code>tile.openstreetmap.org</code>, United Kingdom): your browser then sends them your IP address and the area shown.</li>
   <li>The weather and aircraft on the 3D map come from the site, which asks Open-Meteo and adsb.lol without telling them anything about you. When you zoom in, your browser sends the site the place shown, rounded to about 10 km; the site asks Open-Meteo for the weather there without saying who is looking, and does not log it.</li>
   <li>"Can I connect here?" and the website's other "Use my position" buttons compute in your browser: the position is not sent.</li>
@@ -80,7 +80,7 @@
 {{images_storage}}{{repeaters_storage}}{{scans_storage}}  <li><code>fb-name</code>, <code>fb-owner</code>: display name and owner access on the ideas board;</li>
   <li>the service worker cache, which keeps the site's public files for offline use.</li>
 </ul>
-<p>None of this leaves your device, except wardriving measurements when they are sent and what you send to the site yourself. To erase everything, delete the site's data in your browser. Cloudflare, which carries the traffic, adds a bot-detection script to the pages: it runs in your browser, reads technical signals from it and may set the security cookies <code>__cf_bm</code> and <code>cf_clearance</code>. Its only purpose is protecting the service against abuse and bots, which is strictly necessary and needs no consent; see <a href="https://www.cloudflare.com/cookie-policy/">Cloudflare's cookie policy</a>.</p>
+<p>None of this leaves your device, except wardriving measurements when they are sent and what you send to the site yourself. To erase everything, delete the site's data in your browser. Cloudflare, which carries the traffic, adds no script to the pages. It may set the security cookie <code>__cf_bm</code>, whose only purpose is protecting the service against abuse and bots: this is strictly necessary and needs no consent; see <a href="https://www.cloudflare.com/cookie-policy/">Cloudflare's cookie policy</a>.</p>
 
 <h2 id="app">BeMeshLink Android app</h2>
 <p>The app shows the state of the network from bemeshlink.app's public data and, if you have a MeshCore companion radio, lets you send and receive messages through that radio. No account, no advertising, no audience measurement, no crash reports, no trackers.</p>

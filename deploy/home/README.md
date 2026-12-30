@@ -290,7 +290,7 @@ Cette commande efface aussi les nœuds simplement masqués : retirez du fichier 
 scripts/build_basemap.sh ~/.local/share/brumesh-home/basemap
 ```
 
-Il faut la CLI `pmtiles` et `curl` ; le résultat pèse 100 à 200 Mo. `start.sh` monte ce répertoire en lecture seule sur `/srv/basemap`, que Caddy sert sous `/tiles/`. Il survit donc aux déploiements, contrairement au site qui vit dans un `tmpfs`. Recréez le conteneur avec `start.sh` après la première construction pour créer le montage. Sans ce répertoire, la carte affiche les tuiles OpenStreetMap.
+Il faut la CLI `pmtiles` et `curl` ; le résultat pèse 675 Mo (décembre 2026). `start.sh` monte ce répertoire en lecture seule sur `/srv/basemap`, que Caddy sert sous `/tiles/`. Il survit donc aux déploiements, contrairement au site qui vit dans un `tmpfs`. Recréez le conteneur avec `start.sh` après la première construction pour créer le montage. Sans ce répertoire, la carte affiche les tuiles OpenStreetMap.
 
 ### Construire les cartes hors ligne du T-Deck
 

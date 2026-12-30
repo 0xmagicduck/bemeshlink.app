@@ -22,6 +22,26 @@ Depuis le 25 décembre 2026, la production tourne sur un VPS Contabo (8 cœurs, 
 - Une requête coûte environ 5 ms de réseau.
 - Avec « Mon répéteur » activé, chaque affichage de la page d’un répéteur (`/relais/<clé>`) interroge la base, par quatre connexions à la fois au plus ; elle venait jusque-là de la mémoire. Après une seconde d’attente, elle s’affiche sans la description.
 
+## Réglages Cloudflare
+
+La zone `bemeshlink.app` est en offre Pro. Ces réglages s’écartent de ceux d’origine, et le site en dépend :
+
+| Réglage | Valeur | Pourquoi |
+|---|---|---|
+| Browser Cache TTL | Respect Existing Headers | Sinon un navigateur garde quatre heures ce que l’origine donne pour une minute, comme le badge d’un nœud masqué |
+| Always Online | coupé | Une vieille copie d’une page montrerait des nœuds masqués ou effacés |
+| Minimum TLS Version | 1.2 | TLS 1.0 et 1.1 sont abandonnés |
+| JavaScript Detections | coupé | Ajoute un script aux pages, et aucune règle ne s’en sert. La page Vie privée dit qu’il n’y en a pas |
+| Règle de configuration « Programs » | Browser Integrity Check coupé pour l’API, le MCP, les workers, le MQTT, le wardriving et les micrologiciels | Il refusait par un `403` tout programme Python qui garde son nom d’origine |
+| Règle de sécurité « Phone line », en premier | Skip, sans journal | [Ligne téléphonique](../phone/README.md) |
+
+À ne jamais activer :
+
+- « Remove visitor IP headers » et Pseudo IPv4 « Overwrite Headers » : l’origine perdrait l’adresse des visiteurs, et tous partageraient la même limite de requêtes ;
+- le cache sur `/tiles/` : `belgium.pmtiles` pèse 675 Mo, plus que les 512 Mo que Pro sait garder, et chaque lecture partielle pourrait tirer le fichier entier par le tunnel.
+
+Une règle qui bloque les adresses « contenant `.php` » couperait MeshMapper, qui écrit sous `/wardrive-api.php/`.
+
 ## Déployer
 
 Chaque push sur `main` déploie : `.github/workflows/deploy.yml` s'exécute sur le runner `bemeshlink-vps`, construit l'image sans CuPy (`--build-arg GPU=0`) et la démarre avec `BRUMESH_HOME_GPU=0`. Ses étapes, le retour arrière automatique et la mise en place du runner sont dans [Déploiement automatique](../home/README.md#déploiement-automatique).
