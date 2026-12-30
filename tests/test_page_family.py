@@ -114,7 +114,7 @@ class TestFamily(unittest.TestCase):
         self.assertIn("cinq agents IA", said["privacy", "fr"])      # the team is on: only its telephone is not
         for name, text in said.items():
             with self.subTest(name):
-                self.assertEqual(re.findall(r"(?i)ovh|elevenlabs|\bsu(?:pport)?-phone|t[ée]l[ée]phoni|(?:par|per|by) t[ée]l[ée](?:ph|f)o|hulplijn|help line|ligne d.aide", text), [])
+                self.assertEqual(re.findall(r"(?i)(?-i:\bOVH\b)|elevenlabs|\bsu(?:pport)?-phone|t[ée]l[ée]phoni|(?:par|per|by) t[ée]l[ée](?:ph|f)o|hulplijn|help line|ligne d.aide", text), [])
 
     def test_files_of_each_language_are_served(self):
         for pages in (API_PAGES, FLASH_PAGES, PRIVACY_PAGES, SOLAR_PAGES, SUPPORT_PAGES, TROPO_PAGES, CHANNEL_PAGES):

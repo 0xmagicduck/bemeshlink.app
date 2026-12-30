@@ -55,7 +55,7 @@ L’expression de la règle « Cloudflare Managed Ruleset » écarte :
 
 - les noms `workers.bemeshlink.app` et `mqtt.bemeshlink.app` ;
 - sur `bbs.bemeshlink.app`, ce qui commence par `/api/admin/` ;
-- sur `bemeshlink.app`, `/mqtt` et ce qui commence par `/api/v1/mcp`, `/api/v1/ask`, `/api/v1/support`, `/api/v1/feedback`, `/api/v1/images`, `/api/v1/repeaters`, `/api/v1/privacy`, `/api/v1/push/`, `/api/v1/wardrive`, `/wardrive-api.php/`, `/admin/support` ou `/vendor/phone-`.
+- sur `bemeshlink.app`, `/mqtt` et ce qui commence par `/api/v1/mcp`, `/api/v1/ask`, `/api/v1/support`, `/api/v1/feedback`, `/api/v1/images`, `/api/v1/repeaters`, `/api/v1/privacy`, `/api/v1/push/`, `/api/v1/wardrive`, `/wardrive-api.php/` ou `/admin/support`.
 
 ## Déployer
 
@@ -180,7 +180,7 @@ docker run --rm --network none --user 0 -v "$PWD/mail.key:/k" --entrypoint sh \
 Faites de même pour les autres clés, en remplaçant `mail.key` dans la commande :
 
 - `anthropic.key`, la clé de [Merle et de l’équipe IA](../home/README.md#assistant) ;
-- `phone.key`, la clé de la [ligne téléphonique](../home/README.md#la-ligne-téléphonique) ;
+- `phone.key`, la clé de la [ligne téléphonique](../home/README.md#la-ligne-téléphonique). La passerelle en a sa copie, dans `~/.local/share/bemeshlink-phone/keys` ;
 - `google.key`, l’accès à [Google Workspace](../google/README.md) ;
 - `telegram.key`, la clé du [bot Telegram](../home/README.md#le-bot-telegram).
 
@@ -206,7 +206,7 @@ Le même worker peut aussi préparer les photos des scans 3D : [`BEMESH_WORKER_P
 
 `~/.local/share/brumesh-home/backup.env` (mode 0600) contient la connexion `rclone` nommée `R2`. Sa clé écrit dans le bucket de sauvegarde et ne fait que lire les autres. `~/backup/last-success` contient l'heure de la dernière sauvegarde réussie. PlanetScale garde en plus ses propres sauvegardes.
 
-`config.json`, `runtime.env`, `anthropic.key`, `mail.key`, `phone.key`, `google.key`, `telegram.key` et `tunnel.key` ne sont dans aucune sauvegarde : gardez les secrets dans votre gestionnaire de mots de passe. Les demandes et les lettres sont dans le schéma `support`, donc dans le `pg_dump` : une demande supprimée du site y reste jusqu’à 60 jours.
+`config.json`, `runtime.env`, `anthropic.key`, `mail.key`, `phone.key`, `google.key`, `telegram.key`, `tunnel.key` et le dossier de la [passerelle téléphonique](../phone/README.md) ne sont dans aucune sauvegarde : gardez les secrets dans votre gestionnaire de mots de passe. Les demandes et les lettres sont dans le schéma `support`, donc dans le `pg_dump` : une demande supprimée du site y reste jusqu’à 60 jours.
 
 ### Restaurer
 

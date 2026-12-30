@@ -160,7 +160,7 @@ class TestPrivacyPage(unittest.TestCase):
 
     def test_the_telephone_is_described_only_with_a_number(self):
         """By web/privacy-phone.json, which adds to what the team's section says, with the periods that the code keeps."""
-        kept = f"{CALLS_KEPT // 86400} (jours|dagen|days).*{CONSENTS_KEPT / 86400 / 365.25:g} (ans|jaar|years).*{phone.CODE_S // 60} minu.* 1 (jour|dag|day)[ :.].*90 (jours|dagen|days)"
+        kept = f"90 (jours|dagen|days).*{CALLS_KEPT // 86400} (jours|dagen|days).*{CONSENTS_KEPT / 86400 / 365.25:g} (ans|jaar|years).*{phone.CODE_S // 60} minu.* 1 (jour|dag|day)[ :.]"
         cfg = {**load_config(None), "legal": {**DEFAULT_LEGAL, "controller": "Jeanne", "email": "privacy@example.org"}}
         with nokey.awake(), mock.patch.dict("os.environ", nokey.ADMIN):
             for enabled, number in ((True, ""), (False, "+3220000000"), (True, "+3220000000")):

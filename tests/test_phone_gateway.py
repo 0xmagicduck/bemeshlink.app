@@ -19,7 +19,7 @@ class Asterisk:
 
     def __init__(self, keys=None, number=OVH, dial="ANSWER", early="", privacy=""):
         self.keys, self.dial, self.queue, self.gone = dict(keys or {}), dial, list(early), False
-        self.about, self.did, self.heard, self.out = [f"agi_callerid: {number}\n", f"agi_arg_1: {privacy}\n", "\n"], [], [], []
+        self.about, self.did, self.heard, self.out = [f"agi_callerid: {number}\n", f"agi_arg_2: {privacy}\n", "\n"], [], [], []
 
     def readline(self):
         return self.about.pop(0) if self.about else self.out.pop(0) if self.out else ""
@@ -174,6 +174,49 @@ class GatewayTests(Line):
         self.assertNotEqual(gateway.fingerprint("0033612345678", "k"), gateway.fingerprint(OVH, "k"))
         for hidden in ("", "anonymous", "Anonymous", "unknown", "Restricted", "0", "112"):
             self.assertEqual(gateway.fingerprint(hidden, "k"), "", hidden)
+
+
+class StartTests(unittest.TestCase):
+    """The pjsip.conf that Asterisk reads, and what surrounds it."""
+    LINE = {"PHONE_USER": "003220000000", "PHONE_DOMAIN": "sip.test", "PHONE_ADDRESS": "192.0.2.1"}
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.keys = Path(folder.name)
+        (self.keys / "phone.key").write_text(KEY + "\n")
+        change = mock.patch.object(gateway, "KEYS", self.keys)
+        change.start()
+        self.addCleanup(change.stop)
+
+    def conf(self, password, **line):
+        (self.keys / "line.password").write_text(password + "\n")
+        with mock.patch.dict("os.environ", {**self.LINE, **line}):
+            return gateway.pjsip()
+
+    def test_a_password_is_whole_whatever_it_holds(self):
+        """As Asterisk reads a line: "=>" before a value that may begin with ">", and a comment from any ";" that has no backslash."""
+        for password in ("abc", "a;b", ";--a", ">a=b#c", "{user}", "a\\;b\\"):
+            line = re.search(r"(?m)^password => (.*)$", self.conf(password))[1]
+            self.assertEqual(re.sub(r"\\;", ";", re.split(r"(?<!\\);", line)[0]), password)
+        said = self.conf("abc")
+        self.assertIn(f"password => {phone.derive(KEY, 'sip')}\n", said)
+        self.assertNotRegex(re.sub(r"(?m)^;.*", "", said), r"[{}]")
+        self.assertIn("client_uri = sip:003220000000@sip.test\n", said)
+
+    def test_what_is_missing_is_said_without_a_secret(self):
+        for password, line in (("abc", {"PHONE_USER": ""}), ("s3cret word", {}), ("s3cret\nmax_retries = 1", {})):
+            with self.assertRaises(SystemExit) as end:
+                self.conf(password, **line)
+            self.assertNotIn("s3cret", str(end.exception))
+
+    def test_the_header_of_a_caller_never_starts_a_gateway(self):
+        """Asterisk gives the script what the caller sent: it comes after a word of ours."""
+        plan = (gateway.CONF / "extensions.conf").read_text()
+        self.assertIn("AGI(gateway.py,call,${PJSIP_HEADER(read,Privacy)})", plan)
+
+    def test_the_log_has_no_level_that_names_a_caller(self):
+        self.assertEqual(re.findall(r"(?m)^console => (.*)$", (gateway.CONF / "logger.conf").read_text()), ["warning,error"])
 
 
 if __name__ == "__main__":

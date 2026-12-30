@@ -482,7 +482,7 @@ Le nom de ces fichiers suit leur contenu : le navigateur et Cloudflare les garde
 | Fichiers | Page |
 |---|---|
 | `fr.json`, `nl.json` | Traductions du tableau de bord : français (langue par défaut) et néerlandais (`index.nl.html`), mêmes clés |
-| `vendor/` | MapLibre GL JS, PMTiles, sol, répéteur, décor, fêtes et monuments de la carte en 3D, film « Le voyage d'un message », bureau du support, messages enregistrés de la ligne téléphonique (`phone-*.mp3`, faits par `deploy/phone/record.py`), polices ; Leaflet pour l'annuaire belge |
+| `vendor/` | MapLibre GL JS, PMTiles, sol, répéteur, décor, fêtes et monuments de la carte en 3D, film « Le voyage d'un message », bureau du support, polices ; Leaflet pour l'annuaire belge |
 | `sw.js`, `manifest*`, `app-*.png` | PWA hors ligne |
 | `page.*`, `theme.*` | Coquille, pièces et thème communs des pages hors tableau de bord (`render.page`, [DESIGN.md](../DESIGN.md)) |
 | `method.*.html` | Méthodologie |
@@ -509,7 +509,8 @@ Le nom de ces fichiers suit leur contenu : le navigateur et Cloudflare les garde
 | BBS MeshCore | serveur maison | [deploy/bbs/README.md](../deploy/bbs/README.md) |
 | Page de statut des services | second VPS | [deploy/status/README.md](../deploy/status/README.md) |
 | Workers bénévoles et de confiance | n'importe quelle machine avec Docker | [deploy/compute/README.md](../deploy/compute/README.md) |
-| Accès de l'équipe IA à Google Workspace, ligne téléphonique | réglés depuis l'ordinateur du propriétaire ; rien de ces dossiers ne tourne sur le serveur ni n'entre dans l'image | [deploy/google/README.md](../deploy/google/README.md), [deploy/phone/README.md](../deploy/phone/README.md) |
+| Accès de l'équipe IA à Google Workspace | réglé depuis l'ordinateur du propriétaire ; rien de ce dossier ne tourne sur le serveur ni n'entre dans l'image | [deploy/google/README.md](../deploy/google/README.md) |
+| Passerelle de la ligne téléphonique | sur le VPS, dans son propre conteneur (Asterisk), lancé à la main ; ElevenLabs se règle depuis l'ordinateur du propriétaire | [deploy/phone/README.md](../deploy/phone/README.md) |
 
 Chaque push sur `main` lance `.github/workflows/deploy.yml`, qui rejoue les tests, reconstruit l'image, redémarre l'origine et vérifie le site, avec retour à l'image précédente en cas d'échec. L'historique vit dans PostgreSQL chez PlanetScale et dans R2 (Cloudflare), avec une sauvegarde chaque nuit dans un bucket R2 verrouillé.
 

@@ -61,6 +61,7 @@ SAID = {
     "call_limits.bursting_enabled": "des appels au double du prix sont possibles",
     "auth.enable_auth": "n'importe qui peut ouvrir une conversation avec l'agent par internet",
     "inbound_trunk.allowed_addresses": "ElevenLabs accepte des appels d'une autre adresse que celle de la passerelle",
+    "inbound_trunk.media_encryption": "ElevenLabs accepte un appel dont le son n'est pas chiffré",
     "inbound_trunk.username": "ElevenLabs ne demande pas notre mot de passe à l'appel",
 }
 
@@ -208,7 +209,7 @@ class Line:
 
     def trunk(self, agent):
         """The number as ElevenLabs knows it: whom it answers (our gateway, with our password), and with which agent."""
-        number, trunk = self.args.number, {"allowed_addresses": [f"{self.args.gateway}/32"], "media_encryption": "allowed"}
+        number, trunk = self.args.number, {"allowed_addresses": [f"{self.args.gateway}/32"], "media_encryption": "required"}
         rows = [row for row in self.call("GET", "/v1/convai/phone-numbers") if row["phone_number"] == number]
         if rows and not rows[0]["label"].startswith(NAME):
             self.stop(f"ElevenLabs a déjà le numéro {number}, sous le nom « {rows[0]['label']} » : ce n'est pas ce script qui l'a mis, retirez-le d'abord")

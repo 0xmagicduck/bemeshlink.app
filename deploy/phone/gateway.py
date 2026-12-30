@@ -1,7 +1,8 @@
+#!/usr/bin/python3
 """The gateway of the telephone line: between the OVH line, our site and ElevenLabs (README.md, in French).
 
-``gateway.py start`` writes Asterisk's settings from the two secrets and becomes Asterisk, which stays registered at OVH. For each call,
-Asterisk runs this file again (AGI, on stdin and stdout): it asks the site what to do (meshinsight/team/phone.py: Phone._gate), does it,
+``gateway.py start`` writes Asterisk's pjsip.conf from the two secrets and becomes Asterisk, which stays registered at OVH. For each call,
+Asterisk runs ``gateway.py call`` (AGI, on stdin and stdout; asterisk/extensions.conf): it asks the site what to do (meshinsight/team/phone.py: Phone._gate), does it,
 and tells it the key that was pressed. The site decides everything. This file keeps nothing and prints no word, key nor number of a call:
 the site gets a keyed fingerprint of the caller's number, ElevenLabs the number of the line.
 """
@@ -12,6 +13,8 @@ import hmac
 import os
 import re
 import secrets
+import signal
+import subprocess
 import sys
 import time
 import urllib.parse
@@ -23,7 +26,7 @@ HERE = Path(__file__).resolve().parent
 SOUNDS, CONF, RUN = Path("/opt/phone/sounds"), HERE / "asterisk", Path("/run/asterisk")
 KEYS = Path(os.environ.get("PHONE_KEYS", "/run/keys"))
 SITE = os.environ.get("PHONE_SITE", "https://bemeshlink.app").rstrip("/")
-VOICES = Path("/opt/phone/voices")
+VOICES, PACE = Path("/opt/phone/voices"), {"fr": 1, "nl": 1.15, "en": 1}      # the Flemish voice speaks too fast for a telephone
 
 
 def derive(bearer, label):
@@ -55,19 +58,27 @@ class Call:
         while line := answers.readline().strip():
             name, _, value = line.partition(": ")
             about[name] = value
-        hidden = about.get("agi_arg_1", "none") not in ("", "none")       # the header Privacy of the call (asterisk/extensions.conf): the number may be there all the same
+        hidden = about.get("agi_arg_2", "none") not in ("", "none")       # the header Privacy of the call (asterisk/extensions.conf): the number may be there all the same
         self.about = {"CallSid": secrets.token_hex(16), "Caller": "" if hidden else fingerprint(about.get("agi_callerid", ""), key)}
         self.picked_up = self.talked = False
 
     # --- Asterisk ---
 
-    def do(self, command):
-        """The result of a command of AGI."""
-        self.asterisk.write(command + "\n")
-        self.asterisk.flush()
-        line = self.answers.readline()
-        while line.startswith("HANGUP"):
+    def tell(self, command):
+        """What Asterisk answers to a command of AGI."""
+        try:
+            self.asterisk.write(command + "\n")
+            self.asterisk.flush()
             line = self.answers.readline()
+            while line.startswith("HANGUP"):
+                line = self.answers.readline()
+        except OSError:
+            raise HungUp from None
+        return line
+
+    def do(self, command):
+        """The result of a command, as a number."""
+        line = self.tell(command)
         found = re.match(r"200 result=(-?\d+)", line)
         if not line or line.startswith("511") or found and found[1] == "-1":
             raise HungUp
@@ -96,7 +107,14 @@ class Call:
         return chr(pressed) if pressed else ""
 
     def read_aloud(self, text, lang):
-        raise NotImplementedError
+        """A text as a file of sound, by a voice that runs here: these words go to no other company."""
+        from piper_tts import PiperVoice, SynthesisConfig       # in the image only, and slow to load
+        voice = PiperVoice.load(VOICES / f"{lang}.onnx")
+        rate = voice.config.sample_rate
+        sound = b"".join(said.audio_int16_bytes + bytes(rate // 4 * 2) for said in voice.synthesize(re.sub(r"[][]", "", text), SynthesisConfig(length_scale=PACE[lang], volume=0.75)))
+        file = RUN / f"{secrets.token_hex(8)}.wav"
+        subprocess.run(["sox", *f"-t raw -r {rate} -e signed -b 16 -c 1 - -r 8000".split(), str(file), "highpass", "200"], input=sound, check=True)
+        return file
 
     def gather(self, node):
         """The keys typed during or after what is played, up to #, a silence or the number asked for."""
@@ -120,9 +138,7 @@ class Call:
             raise ValueError("not a number")
         self.do(f'SET VARIABLE CALLERID(all) "{number}"')
         self.do(f'EXEC Dial "PJSIP/{number}@elevenlabs,{int(node.get("timeout"))},grS({int(node.get("timeLimit"))})"')
-        self.asterisk.write("GET VARIABLE DIALSTATUS\n")
-        self.asterisk.flush()
-        self.talked = "(ANSWER)" in self.answers.readline()
+        self.talked = "(ANSWER)" in self.tell("GET VARIABLE DIALSTATUS")
         return "completed" if self.talked else "failed"
 
     # --- the site ---
@@ -183,3 +199,26 @@ class Call:
 
 def closed():
     return max(SOUNDS.glob("phone-closed-all-*.wav"))
+
+
+def pjsip():
+    """asterisk/pjsip.conf with the settings of the line. A ";" would begin a comment there, and cut a password short."""
+    told = {"user": os.environ.get("PHONE_USER", ""), "domain": os.environ.get("PHONE_DOMAIN", ""), "address": os.environ.get("PHONE_ADDRESS", ""),
+            "password": secret("line.password"), "sip": derive(secret("phone.key"), "sip")}
+    if wrong := [name for name, value in told.items() if not re.fullmatch(r"[!-~]+", value)]:
+        raise SystemExit(f"Telephone gateway: missing, or not on one line without a space: {', '.join(wrong)}")
+    return re.sub(r"\{(\w+)\}", lambda found: told[found[1]].replace(";", r"\;"), (CONF / "pjsip.conf").read_text(encoding="utf-8"))
+
+
+def main():
+    if sys.argv[1:] == ["start"]:
+        file = RUN / "pjsip.conf"
+        file.touch(0o600)
+        file.write_text(pjsip(), encoding="utf-8")
+        os.execvp("asterisk", ["asterisk", "-f"])
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)        # Asterisk's way to say that the caller hung up: the site has still to be told
+    Call(sys.stdout, sys.stdin, derive(secret("phone.key"), "gate")).run()
+
+
+if __name__ == "__main__":
+    main()
