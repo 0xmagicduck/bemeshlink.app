@@ -61,7 +61,7 @@
   <dt>Destinataires</dt><dd>Cloudflare, qui achemine tout le trafic (voir <a href="#recipients">prestataires</a>).</dd>
 </dl>
 <ul>
-  <li>Aucun outil de mesure d’audience, aucune publicité. Polices et bibliothèques sont servies par le site ; le seul code tiers est le script de détection des robots de Cloudflare (voir <a href="#storage">stockage dans le navigateur</a>).</li>
+  <li>Aucun outil de mesure d’audience, aucune publicité. Polices et bibliothèques sont servies par le site ; les pages ne chargent aucun code tiers.</li>
   <li>Le fond de carte est servi par le site. S’il manque, la carte charge les tuiles d’OpenStreetMap (<code>tile.openstreetmap.org</code>, Royaume-Uni) : votre navigateur leur envoie alors votre adresse IP et la zone affichée.</li>
   <li>La météo et les avions de la carte en 3D viennent du site, qui interroge Open-Meteo et adsb.lol sans rien leur dire de vous. Quand vous zoomez, votre navigateur envoie au site l’endroit affiché, arrondi à environ 10 km ; le site demande à Open-Meteo la météo de cet endroit, sans dire qui regarde, et ne le note pas.</li>
   <li>« Puis-je me connecter ici ? » et les autres boutons « Utiliser ma position » du site calculent dans votre navigateur : la position n’est pas envoyée.</li>
@@ -80,7 +80,7 @@
 {{images_storage}}{{repeaters_storage}}{{scans_storage}}  <li><code>fb-name</code>, <code>fb-owner</code> : nom affiché et accès propriétaire du tableau d’idées ;</li>
   <li>le cache du service worker, qui garde les fichiers publics du site pour l’usage hors ligne.</li>
 </ul>
-<p>Rien de tout cela ne quitte votre appareil, sauf les mesures de wardriving au moment où elles sont envoyées et ce que vous envoyez vous-même au site. Pour tout effacer, supprimez les données du site dans votre navigateur. Cloudflare, qui transporte le trafic, ajoute aux pages un script de détection des robots : il s’exécute dans votre navigateur, y lit des signaux techniques et peut déposer les cookies de sécurité <code>__cf_bm</code> et <code>cf_clearance</code>. Son seul but est de protéger le service contre les abus et les robots, ce qui est strictement nécessaire et ne demande pas de consentement ; voir la <a href="https://www.cloudflare.com/cookie-policy/" hreflang="en">politique de cookies de Cloudflare</a> (en anglais).</p>
+<p>Rien de tout cela ne quitte votre appareil, sauf les mesures de wardriving au moment où elles sont envoyées et ce que vous envoyez vous-même au site. Pour tout effacer, supprimez les données du site dans votre navigateur. Cloudflare, qui transporte le trafic, n’ajoute aucun script aux pages. Il peut déposer le cookie de sécurité <code>__cf_bm</code>, dont le seul but est de protéger le service contre les abus et les robots : c’est strictement nécessaire et ne demande pas de consentement ; voir la <a href="https://www.cloudflare.com/cookie-policy/" hreflang="en">politique de cookies de Cloudflare</a> (en anglais).</p>
 
 <h2 id="app">Application Android BeMeshLink</h2>
 <p>L’application montre l’état du réseau à partir des données publiques de bemeshlink.app et, si vous avez une radio compagnon MeshCore, permet d’envoyer et de recevoir des messages par cette radio. Pas de compte, pas de publicité, pas de mesure d’audience, pas de rapport de plantage, pas de traceur.</p>

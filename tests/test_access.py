@@ -15,7 +15,7 @@ from unittest.mock import patch
 from tests import nokey  # noqa: F401
 from meshinsight.alerts import Push, active_alerts, alert_snapshot, failing_repeaters, watch_message
 from meshinsight.api import APIError, MCP_PATH, PUBLIC_ORIGIN, RateLimiter, Snapshot, openapi, section_data, serve
-from meshinsight.mcp import serve_stdio
+from meshinsight.mcp import MAX_RESULT_BYTES, serve_stdio
 from meshinsight.render import WEB, render, render_404, render_api, theme_css
 
 
@@ -94,6 +94,11 @@ class TestPublishedAccess(unittest.TestCase):
         self.assertEqual([x["id"] for x in replies], [1, 2, 3, 4, 5, None])
         self.assertEqual(replies[0]["result"]["protocolVersion"], "2025-11-25")
         self.assertEqual(len(replies[1]["result"]["tools"]), 9)
+        for tool in replies[1]["result"]["tools"]:
+            self.assertEqual(tool["annotations"], {"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False})
+        sections = replies[1]["result"]["tools"][0]["inputSchema"]["properties"]["section"]["enum"]
+        self.assertIn("score", sections)
+        self.assertEqual([x for x in sections if x not in report()], [])      # an announced section answers
         self.assertEqual(replies[2]["result"]["structuredContent"]["data"]["items"][0]["pk"], "a1")
         self.assertEqual(json.loads(replies[3]["result"]["contents"][0]["text"])["data"]["value"], 44)
         self.assertTrue(replies[4]["result"]["isError"])
@@ -185,18 +190,69 @@ class TestPublishedAccess(unittest.TestCase):
         self.assertEqual(replies[1]["error"]["code"], -32603)
         self.assertEqual(replies[2], {"jsonrpc": "2.0", "id": 3, "result": {}})
 
-    def test_mcp_oversized_results_are_refused(self):
+    def section(self, snapshot, **arguments):
+        reply = self.run_stdio([self.INIT, {"id": 2, "method": "tools/call", "params": {
+            "name": "get_mesh_section", "arguments": arguments}}], snapshot=snapshot)[1]["result"]
+        self.assertLessEqual(len(reply["content"][0]["text"].encode()), MAX_RESULT_BYTES)
+        return reply
+
+    def test_mcp_long_sections_are_shortened_and_read_by_path(self):
         value = report()
-        value["score"] = {"blob": "x" * 2_000_000}
+        rows = [{"pk": f"{i:064x}", "row": list(range(11))} for i in range(3000)]
+        value["score"] = {"value": 44, "blob": "x" * 2_000_000, "history": rows, "links": rows,
+                          "nodes": {x["pk"]: x for x in rows}}
         self.path.write_text(json.dumps(value), encoding="utf-8")
-        replies = self.run_stdio([self.INIT,
-            {"id": 2, "method": "tools/call", "params": {"name": "get_mesh_section", "arguments": {"section": "score"}}},
-            {"id": 3, "method": "resources/read", "params": {"uri": "brumesh://report/score"}},
-            {"id": 4, "method": "ping"}], snapshot=Snapshot(self.path))
-        self.assertTrue(replies[1]["result"]["isError"])
-        self.assertIn("too large", replies[1]["result"]["content"][0]["text"])
-        self.assertEqual(replies[2]["error"]["code"], -32000)
-        self.assertEqual(replies[3]["id"], 4)
+        snapshot = Snapshot(self.path)
+        got = self.section(snapshot, section="score")["structuredContent"]
+        self.assertEqual(got["shortened"], {"blob": None, "history": 3000, "links": 3000, "nodes": 3000})
+        self.assertEqual(got["data"]["value"], 44)
+        self.assertIsNone(got["data"]["blob"])
+        self.assertEqual(got["data"]["links"][0], rows[0])                       # a row keeps all its columns
+        self.assertEqual(got["data"]["history"][-1], rows[-1])                   # a history keeps its end
+        for path in ("links", "nodes"):
+            seen, offset = [], 0
+            while offset is not None:
+                page = self.section(snapshot, section="score", path=path, offset=offset)["structuredContent"]["data"]
+                seen += page["items"] if path == "links" else page["items"].values()
+                offset = page["next_offset"]
+            self.assertEqual(seen, rows)
+        self.assertEqual(self.section(snapshot, section="score", path="links.7.row.10")["structuredContent"]["data"], 10)
+        # offset 0 is the declared default: it changes nothing
+        self.assertEqual(self.section(snapshot, section="score", offset=0)["structuredContent"], got)
+        self.assertEqual(self.section(snapshot, section="score", path="value", offset=0)["structuredContent"]["data"], 44)
+        for wrong in ({"path": "nope"}, {"path": "links.3000"}, {"path": "value.x"}, {"path": "blob"}, {"offset": 1},
+                      {"path": "value", "offset": 1}):
+            self.assertTrue(self.section(snapshot, section="score", **wrong)["isError"], wrong)
+        reply = self.run_stdio([self.INIT, {"id": 2, "method": "resources/read",
+                                            "params": {"uri": "brumesh://report/score"}}], snapshot=snapshot)[1]
+        self.assertEqual(reply["error"]["code"], -32000)                         # a resource is read whole or refused
+
+    def test_mcp_cut_lists_are_named_from_the_section(self):
+        value, days = report(), [{"day": i, "text": "x" * 20} for i in range(3000)]
+        value["score"] = {"a": {"history": {"rows": days}}, "b": [{"links": days}], "pad": days}
+        self.path.write_text(json.dumps(value), encoding="utf-8")
+        snapshot = Snapshot(self.path)
+        for path, name in (("a", "a.history.rows"), ("a.history", "a.history.rows"), ("b", "b.*.links"), ("b.0", "b.0.links")):
+            got = self.section(snapshot, section="score", path=path)["structuredContent"]
+            self.assertEqual(got["shortened"], {name: 3000})
+            page = self.section(snapshot, section="score", path=name.replace("*", "0"))["structuredContent"]["data"]
+            self.assertEqual(page["total"], 3000)
+        rows = self.section(snapshot, section="score", path="a.history")["structuredContent"]["data"]["rows"]
+        self.assertEqual(rows[-1], days[-1])
+
+    def test_mcp_pages_shrink_to_fit(self):
+        value = report()
+        value["nodes"] = [{**value["nodes"][0], "pk": f"{i:064x}", "note": "x" * 1000} for i in range(120)]
+        self.path.write_text(json.dumps(value), encoding="utf-8")
+        snapshot, seen, offset = Snapshot(self.path), [], 0
+        while offset is not None:
+            data = self.run_stdio([self.INIT, {"id": 2, "method": "tools/call", "params": {"name": "list_mesh_items",
+                "arguments": {"section": "nodes", "limit": 200, "offset": offset}}}], snapshot=snapshot)[1]["result"][
+                    "structuredContent"]["data"]
+            self.assertLess(len(data["items"]), 41)
+            seen += [x["pk"] for x in data["items"]]
+            offset = data["next_offset"]
+        self.assertEqual(sorted(seen), [x["pk"] for x in value["nodes"]])
 
     def test_rate_limiter_window(self):
         limiter = RateLimiter(2)

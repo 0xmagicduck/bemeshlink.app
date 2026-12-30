@@ -28,7 +28,7 @@ DAILY_ALL = 400     # posts and comments the whole board takes in a day: a flood
 LISTED = 2000       # shortcut: the page loads the whole board at once, paginate once it nears this many posts
 HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
 PAGE_HEADERS = {
-    # script-src 'self': behind Cloudflare the edge adds its bot-detection script from the same origin
+    # script-src 'self': Cloudflare, when its bot detection is on (off since December 2026), adds a script from the same origin
     "Content-Security-Policy": "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:;"
                                " img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
     "Referrer-Policy": "no-referrer",
