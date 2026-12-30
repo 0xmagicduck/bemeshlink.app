@@ -1,5 +1,6 @@
 {
   "API & MCP": "API et MCP",
+  "MeshCore API: REST, OpenAPI and MCP server": "API MeshCore : REST, OpenAPI et serveur MCP",
   "Query the latest public snapshot of the MeshCore network: REST API, OpenAPI 3.1 and a read-only MCP server.": "Consultez le dernier instantané public du réseau MeshCore : API REST, OpenAPI 3.1 et serveur MCP en lecture seule.",
   "Query the latest public snapshot of this MeshCore network.": "Consultez le dernier instantané public de ce réseau MeshCore.",
   "Download report JSON": "Télécharger le rapport JSON",

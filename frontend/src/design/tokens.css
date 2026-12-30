@@ -82,6 +82,9 @@
   @media (min-width: 1024px) { :root[data-bubble] { --bubble: 4rem; } }
   :root[data-bubble="field"] { --bubble: 11rem; }
   .first-paint-findings { list-style: none; padding: 0; margin: 0 0 16px; }
+  .first-paint-about { max-width: 60ch; margin-top: 20px; font-size: 0.875rem; }
+  .first-paint-about ul { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; padding: 0; list-style: none; }
+  .first-paint-about a { font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
   .first-paint-figures { display: flex; gap: 24px; margin: 0; }
   .first-paint-figures dd { margin: 0; white-space: nowrap; font-size: 1.75rem; font-stretch: 112%; font-weight: 700; }
   .first-paint-figures dt { font-size: 0.75rem; color: var(--ink-2); }

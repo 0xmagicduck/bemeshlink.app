@@ -40,7 +40,7 @@ def check_region(code, region, ip, home=False, previous=False):
     host = region['host']
     if code == 'be' and home:
         host = 'bemeshlink.app'
-    title = b'<title>BeMeshLink'
+    title = b'<meta property="og:site_name" content="BeMeshLink">'    # in the previous image too, which a rollback checks
     national = 'https://bemeshlink.app' if home else 'https://mesh.bemeshlink.app'
     try:
         if code not in ('be', 'be-bru'):
@@ -61,9 +61,10 @@ def check_region(code, region, ip, home=False, previous=False):
             check(host, '/nl', ip, contents=b'<html lang="nl"')
             check(host, '/en', ip, contents=title)
             check(host, '/privacy', ip, contents=b'id="legal"')   # the policy URL the Play listing gives
-            if not previous:    # new in 2.72 and 2.89: the image before, which a rollback restores, answers 404
+            if not previous:    # new in 2.72, 2.89 and 2.101: the image before, which a rollback restores, answers 404
                 check(host, '/noeud', ip, contents=b'id="nd-form"')   # node rights (config privacy.self_service)
                 check(host, '/.well-known/ai-catalog.json', ip, contents=b'"specVersion"')   # new in 2.100
+                check(host, '/rejoindre', ip, contents=b'id="settings"')
                 check(host, '/support', ip, contents=b'id="su-form"')   # requests (config support.enabled, where /admin is configured)
         return None
     except (ValueError, subprocess.CalledProcessError) as error:

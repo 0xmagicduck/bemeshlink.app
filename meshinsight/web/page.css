@@ -91,6 +91,9 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 20px; height: 2
   border: solid var(--grid); border-width: 0 1px 1px 0; }
 .pg-figures dt { color: var(--ink-2); font-size: .9rem; line-height: 1.35; }
 .pg-figures dd { margin: 2px 0 0; font-size: clamp(1.2rem, 6vw, 1.6rem); font-weight: 750; font-stretch: 112%; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.pg-figures.is-settings div { flex-basis: 45%; }
+.pg-figures.is-settings dd { white-space: nowrap; font-size: clamp(1rem, 5vw, 1.6rem); }
+.pg-figures small { font-size: .6em; }
 
 .pg-scroll { overflow-x: auto; }
 .pg-table { width: 100%; margin-top: 10px; border-collapse: collapse; text-align: left; font-variant-numeric: tabular-nums; }

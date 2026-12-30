@@ -51,7 +51,7 @@ def initialize():
 def refresh_dashboard():
     """Publish the current interface with the existing national data during a rollout."""
     from meshinsight.render import (ESPTOOL, FLASH_PAGES, MAP_ASSETS, OFFICE, PHONE, PRIVACY_PAGES, SOLAR_PAGES, TROPO_PAGES, WEB, dashboard_view, pack, publish_vendor, render,
-                                    render_flash, render_privacy, render_solar, render_tropo)
+                                    render_404, render_flash, render_privacy, render_solar, render_tropo)
     from meshinsight import assistant, support
     from meshinsight.database import exists
     from meshinsight.privacy import Blocklist, scrub_site
@@ -96,6 +96,7 @@ def refresh_dashboard():
             for lang, page in TROPO_PAGES.items():
                 (stage / page).write_text(render_tropo(lang, brand, PORTAL[:-1]), encoding='utf-8')
                 (stage / page).replace(folder / page)
+        (stage / '404.html').write_text(render_404(brand), encoding='utf-8')
         # The restored snapshot holds no vendor/: the page needs its map library before the next national run.
         (stage / 'vendor').mkdir(exist_ok=True)
         icons = ('app-192.png', 'app-512.png')
@@ -104,7 +105,7 @@ def refresh_dashboard():
         if not os.path.samestat(previous, path.stat()):
             return  # the national job has published a newer snapshot
         publish_vendor(stage, folder)
-        for name in (*icons, *FLASH_PAGES.values(), *SOLAR_PAGES.values(), *PRIVACY_PAGES.values(), 'dashboard.json', 'dashboard.v2.json', 'index.nl.html', 'index.en.html', 'index.html'):
+        for name in (*icons, *FLASH_PAGES.values(), *SOLAR_PAGES.values(), *PRIVACY_PAGES.values(), '404.html', 'dashboard.json', 'dashboard.v2.json', 'index.nl.html', 'index.en.html', 'index.html'):
             (stage / name).replace(folder / name)
 
 
@@ -269,9 +270,10 @@ http://{DEFAULT_HOST}:8780 {{
 
 def write_caddy(blocks):
     from meshinsight.discovery import ROBOTS
+    from meshinsight.render import FLASH_PAGES, GUIDE_PAGES, STATUS_PAGES
     (GENERATED / 'Caddyfile').write_text('\n'.join(blocks))
     (GENERATED / 'robots.txt').write_text(ROBOTS)
-    pages = ['', 'nl', 'en', 'api.html', 'api.nl.html', 'api.en.html', 'solar.html', 'solar.nl.html', 'solar.en.html', 'privacy', 'privacy.nl.html', 'privacy.en.html']
+    pages = ['', 'nl', 'en', *STATUS_PAGES.values(), *GUIDE_PAGES.values(), *FLASH_PAGES.values(), 'api.html', 'api.nl.html', 'api.en.html', 'solar.html', 'solar.nl.html', 'solar.en.html', 'privacy', 'privacy.nl.html', 'privacy.en.html']
     cfg = load_config(CONFIG)
     if cfg['privacy']['self_service'] is True:
         pages += ['noeud', 'mijn-node', 'node']

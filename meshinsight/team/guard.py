@@ -27,7 +27,7 @@ DOUBTS = 12
 SITE = urlsplit(PUBLIC_ORIGIN).hostname
 PAGES = {"", "/firmware", "/worker-install", "/privacy", PAGE, *(home.rstrip("/") for home in render.HOMES.values()), *mynode.PAGES.values(),
          *channels.PAGES.values(), *images.PAGES, *feedback.PAGES, *repeaters.PAGES,
-         *("/" + page for pages in (render.STATUS_PAGES, render.API_PAGES, render.FLASH_PAGES, render.TROPO_PAGES, render.SOLAR_PAGES,
+         *("/" + page for pages in (render.STATUS_PAGES, render.GUIDE_PAGES, render.API_PAGES, render.FLASH_PAGES, render.TROPO_PAGES, render.SOLAR_PAGES,
                                     render.PRIVACY_PAGES) for page in pages.values())}
 # the other sites this one names in its own texts, those of MeshCore, of the makers of its radios and of the Belgian regulator, but for their
 # forums; and three shelves of github.com, where anyone may put a file

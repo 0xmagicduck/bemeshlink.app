@@ -49,11 +49,19 @@ class RelayCaddyfileTest(unittest.TestCase):
 
     def test_a_clean_address_with_a_slash_is_redirected(self):
         text = (DEPLOY / "mesh.caddy").read_text(encoding="utf-8")
-        slash = re.compile(re.search(r"@slash path_regexp slash (\S+)\n\tredir @slash /\{re\.slash\.1\} 308", text)[1])
-        for path in ("/nl/", "/statut/", "/workers/", "/privacy/"):
+        slash = re.compile(re.search(r"@slash path_regexp slash (\S+)\n\tredir @slash /\{re\.slash\.1\}\{\?query\} 308", text)[1])
+        for path in ("/nl/", "/statut/", "/rejoindre/", "/workers/", "/privacy/"):
             self.assertRegex(path, slash)
         for path in ("/", "/nl", "/api/v1/", "/relais/", "/tiles/"):
             self.assertNotRegex(path, slash)
+
+    def test_the_raw_data_is_not_listed_by_search_engines(self):
+        text = (DEPLOY / "mesh.caddy").read_text(encoding="utf-8")
+        self.assertIn("header @data X-Robots-Tag noindex", text)
+        data = re.search(r"@data path ([^\n]+)", text)[1].split()
+        public = re.search(r"@public path ([^\n]+)", text)[1].split()
+        self.assertEqual({path for path in public if path.endswith(".json")} - set(data), {"/tropo.json"})      # which names no node
+        self.assertIn("/api/v1/*", data)
 
     def test_only_versioned_files_are_cached_for_good(self):
         text = (DEPLOY / "mesh.caddy").read_text(encoding="utf-8")

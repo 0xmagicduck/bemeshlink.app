@@ -32,7 +32,7 @@ Tout le code du dépôt est concerné. Les surfaces exposées, et ce que nous ch
 - le serveur MCP en HTTP (`POST /api/v1/mcp`) : contrôle de l'en-tête `Origin`, jeton facultatif `MESHINSIGHT_MCP_TOKEN` ;
 - le serveur MCP sur stdio (`meshinsight/mcp.py`) ;
 - le décodage de paquets venant de sources non fiables (`decoder.py`, `sources/`) ;
-- le rendu du tableau de bord et des pages d'un répéteur (`meshinsight/pages.py`, `/repeater/<clé>`, `/statut`, `/badge/…`) : injection HTML ou script à partir de noms de nœuds ou de champs d'annonces ;
+- le rendu du tableau de bord et des pages d'un répéteur (`meshinsight/pages.py`, `/repeater/<clé>`, `/statut`, `/rejoindre`, `/badge/…`) : injection HTML ou script à partir de noms de nœuds ou de champs d'annonces ;
 - la page « Canaux » (`meshinsight/channels.py`, `frontend/src/pages/channels.js`, `/api/v1/channels`) : tout ce qui ferait sortir une clé de l'appareil, ou exécuter le texte d'un message ;
 - Merle, l'assistant du site (`meshinsight/assistant/`, `POST /api/v1/ask`, `/api/v1/ask/feedback`) : nom de nœud ou question qui lui fait suivre un ordre, réponse qui exécute du code dans la page, question ou position gardée au-delà de ce que dit la page « Vie privée », limite de budget contournée ;
 - l'intégration Home Assistant (`custom_components/bemeshlink/`), qui ne fait que lire l'API publique.

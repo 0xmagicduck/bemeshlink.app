@@ -15,7 +15,7 @@ from pathlib import Path
 
 from .api import INCIDENTS_FEED, MCP_PATH, PREFIX, openapi
 from .assistant import NAME as MERLE, active as assistant_active
-from .belgium import PORTAL, REGIONS
+from .belgium import DOMAIN, PORTAL, REGIONS
 from .config import DEFAULT_CONFIG, enabled_sources, local_broker, source_label
 from .summary import declared, important_out, silent_from, verdict
 
@@ -186,9 +186,9 @@ LANGUAGES = {"fr": ("Français", "index.html", "manifest.webmanifest"),
 HOMES = {"fr": "/", "nl": "/nl", "en": "/en"}      # the same pages at the addresses the national site serves
 
 
-def _languages(lang):
+def _languages(lang, national):
     """The dashboard in the other languages, for the header and the menu."""
-    return [{"code": code, "href": page, "label": name} for code, (name, page, _) in LANGUAGES.items() if code != lang]
+    return [{"code": code, "href": HOMES[code] if national else page, "label": name} for code, (name, page, _) in LANGUAGES.items() if code != lang]
 
 
 # Report fields the dashboard (frontend/src) never reads; report.json keeps them for the API, MCP and downloads.
@@ -339,6 +339,7 @@ def _shell_links(region_meta, lang):
     """Menu links that depend on the deployment: support, the ideas board, the community leaderboards, the BBS."""
     links = []
     if region_meta.get("code") == "be":
+        links += [{"href": f"/{STATUS_PAGES[lang]}", "label": SHELL[lang]["status"]}, {"href": f"/{GUIDE_PAGES[lang]}", "label": SHELL[lang]["guide"]}]
         if region_meta.get("support_page"):     # the requests are open on this deployment (support.active)
             links.append({"href": SUPPORT_PAGES[lang], "label": "Support"})
         from .compute.community import PAGES, enabled
@@ -371,6 +372,27 @@ def _shell_links(region_meta, lang):
     return links
 
 
+def _about_links(region_meta, lang):
+    """The pages the national home names in plain links: a crawler follows no # and opens no menu. Empty elsewhere."""
+    if region_meta.get("code") != "be":
+        return []
+    named = {f"/{STATUS_PAGES[lang]}", f"/{GUIDE_PAGES[lang]}", TROPO_PAGES[lang], SOLAR_PAGES[lang], FLASH_PAGES[lang]}
+    return [link for link in _shell_links(region_meta, lang) if link["href"] in named] + [{"href": API_PAGES[lang], "label": SHELL[lang]["api"]}]
+
+
+ABOUT = ("What this site shows",
+         "BeMeshLink is the live map and health report of the Belgian MeshCore network, a LoRa radio mesh run by volunteers. It shows which repeaters are up, where there is radio coverage and what is down, from the packets that observers receive.")
+
+
+def _home_about(links, messages):
+    """What the site is and where it leads, as the React home says it (frontend/src/views/home: About)."""
+    if not links:
+        return ""
+    title, text = (html.escape(messages.get(said, said), quote=False) for said in ABOUT)
+    ways = "".join(f'<li><a href="{link["href"]}">{html.escape(link["label"])}</a></li>' for link in links)
+    return f'<section class="first-paint-about"><h2>{title}</h2><p>{text}</p><ul>{ways}</ul></section>'
+
+
 APP = re.compile(r'<script type="module" async>(.*?)</script>', re.S)
 
 
@@ -393,6 +415,10 @@ def render(report: dict, path: str | Path, lang: str = "fr", ask: bool = False, 
     title = {"fr": f"{brand} · Carte et santé du réseau MeshCore · {region}",
              "nl": f"{brand} · Kaart en gezondheid van het MeshCore-netwerk · {region}",
              "en": f"{brand} · {region} MeshCore network map and health"}[lang]
+    if region_meta.get("code") == "be":     # what people search for first, the name last
+        title = {"fr": f"Carte MeshCore de Belgique : répéteurs et couverture en direct · {brand}",
+                 "nl": f"MeshCore-kaart van België: repeaters en dekking live · {brand}",
+                 "en": f"MeshCore map of Belgium: live repeaters and coverage · {brand}"}[lang]
     network_link, network_label = PORTAL, "Belgian networks"
     canonical = ""
     alternates = "".join(f'<link rel="alternate" hreflang="{code}" href="{page}">'
@@ -401,7 +427,10 @@ def render(report: dict, path: str | Path, lang: str = "fr", ask: bool = False, 
         # Absolute URLs matching the clean paths Caddy serves (/, /nl, /en), self-reference and x-default included.
         urls = {"fr": PORTAL, "nl": PORTAL + "nl", "en": PORTAL + "en", "x-default": PORTAL}
         canonical = (f'<link rel="canonical" href="{urls[lang]}">\n'
-                     f'<meta property="og:url" content="{urls[lang]}">')
+                     f'<meta property="og:url" content="{urls[lang]}">\n<meta property="og:locale" content="{OG_LOCALES[lang]}">')
+        if lang == "fr":    # the name search engines show: they read it on the root of the domain only
+            canonical += '\n<script type="application/ld+json">' + _script_json(
+                {"@context": "https://schema.org", "@type": "WebSite", "name": brand, "alternateName": DOMAIN, "url": PORTAL}) + "</script>"
         alternates = "".join(f'<link rel="alternate" hreflang="{code}" href="{url}">' for code, url in urls.items())
         feed_title = {"fr": "Pannes du réseau", "nl": "Storingen in het netwerk", "en": "Network outages"}[lang]
         alternates += f'<link rel="alternate" type="application/atom+xml" title="{feed_title}" href="{PORTAL}{INCIDENTS_FEED[1:]}?lang={lang}">'
@@ -410,9 +439,11 @@ def render(report: dict, path: str | Path, lang: str = "fr", ask: bool = False, 
         raise FileNotFoundError(f"{template_path} is missing: build it with `npm --prefix frontend run build`")
     template = template_path.read_text(encoding="utf-8")
     out = _localize_template(template, messages) if messages else template
+    about = _about_links(region_meta, lang)
     shell = {
+        **({"about": about} if about else {}),
         "lang": lang, "brand": brand, "region": region, "links": _shell_links(region_meta, lang),
-        "languages": _languages(lang), "apiPage": API_PAGES[lang],
+        "languages": _languages(lang, region_meta.get("code") == "be"), "apiPage": API_PAGES[lang],
         "networkLink": {"href": network_link, "label": messages.get(network_label, network_label)},
         "generated": gen if m.get("last_reception", m["generated"]) is not None else "—",
         "generatedIso": gen_dt.strftime("%Y-%m-%dT%H:%M:%SZ"), "window": f"{m['window_h']:g}",
@@ -450,6 +481,7 @@ def render(report: dict, path: str | Path, lang: str = "fr", ask: bool = False, 
         "__LATE_DATA__": _script_json(late),
         "__FONTS__": fonts,
         **_home_first_paint(report, messages, lang),
+        "__HOME_ABOUT__": _home_about(about, messages),
     }
     # Substitute in one pass so names and embedded assets cannot trigger a second replacement.
     out = re.sub(r"__[A-Z_]+__", lambda m: assets.get(m[0], m[0]), out)
@@ -458,10 +490,11 @@ def render(report: dict, path: str | Path, lang: str = "fr", ask: bool = False, 
 
 # Pages beside the dashboard: web/page.html is the shell (band, languages, footer), web/page.css the family's type, buttons,
 # fields, steps and states. A page brings its content (web/<name>.html) and what only it needs (web/<name>.css, .js).
-SHELL = {"fr": {"skip": "Aller au contenu", "home": "Carte du réseau", "status": "État du réseau", "api": "API et MCP", "languages": "Langue"},
-         "nl": {"skip": "Naar de inhoud", "home": "Netwerkkaart", "status": "Toestand van het netwerk", "api": "API en MCP", "languages": "Taal"},
-         "en": {"skip": "Skip to content", "home": "Network map", "status": "Network status", "api": "API & MCP", "languages": "Language"}}
+SHELL = {"fr": {"skip": "Aller au contenu", "home": "Carte du réseau", "status": "État du réseau", "guide": "Débuter avec MeshCore", "api": "API et MCP", "languages": "Langue"},
+         "nl": {"skip": "Naar de inhoud", "home": "Netwerkkaart", "status": "Toestand van het netwerk", "guide": "Beginnen met MeshCore", "api": "API en MCP", "languages": "Taal"},
+         "en": {"skip": "Skip to content", "home": "Network map", "status": "Network status", "guide": "Get started with MeshCore", "api": "API & MCP", "languages": "Language"}}
 STATUS_PAGES = {"fr": "statut", "nl": "toestand", "en": "status"}
+GUIDE_PAGES = {"fr": "rejoindre", "nl": "meedoen", "en": "join"}      # how to join, served by pages.py like the status page
 API_PAGES = {"fr": "api.html", "nl": "api.nl.html", "en": "api.en.html"}
 OG_LOCALES = {"fr": "fr_BE", "nl": "nl_BE", "en": "en_GB"}
 CURRENT = ' aria-current="page"'
@@ -516,11 +549,12 @@ def _messages(name, lang):
 
 
 def _content(name, lang, values=None):
-    """(title, description, content) of web/<name>.html in ``lang``: its heading is its title, and its first line the description."""
+    """(title, description, content) of web/<name>.html in ``lang``: its first line is the description, and its title the <title>
+    that may follow, in the words of a search, or else its heading."""
     out = _localize_template((WEB / f"{name}.html").read_text(encoding="utf-8"), _messages(name, lang))
     out = re.sub(r"__[A-Z_]+__", lambda m: (values or {}).get(m[0], m[0]), out)
-    head = re.match(r'<meta name="description" content="([^"]*)">\s*', out)
-    title = re.search(r"<h1[^>]*>([^<]+)</h1>", out)[1]
+    head = re.match(r'<meta name="description" content="([^"]*)">\s*(?:<title>([^<]*)</title>\s*)?', out)
+    title = head[2] or re.search(r"<h1[^>]*>([^<]+)</h1>", out)[1]
     return html.unescape(title), html.unescape(head[1]), out[head.end():]
 
 
@@ -661,6 +695,32 @@ def render_solar(lang="fr", brand="BeMeshLink", origin=""):
     title, description, content = _content("solar", lang)
     return page(lang, f"{title} · {brand}", content, pages=SOLAR_PAGES, css=_css("solar"), brand=brand, home=HOMES[lang] if origin else None,
                 scripts=_script("solar", lang, "SOLAR_MESSAGES"), links=head_links(lang, SOLAR_PAGES, title, description, brand, origin))
+
+
+# The settings of the join view (frontend/src/views/join/Join.tsx: CLI)
+REPEATER_COMMANDS = ("set radio 869.618,62.5,8,8", "set path.hash.mode 1", "set tx 17", "set dutycycle 10", "set loop.detect moderate",
+                     "set flood.advert.interval 47", "set advert.interval 0", "set flood.max.unscoped 4")
+LAW = {"fr": "https://www.ibpt.be/secteurs/telecoms/spectre/autorisations-generales-d-utilisation-du-spectre-radioelectrique",
+       "nl": "https://www.bipt.be/sectoren/telecom/spectrum/algemene-machtigingen-voor-radiospectrumgebruik",
+       "en": "https://www.bipt.be/operators/general-authorisations-for-the-use-of-the-radio-spectrum"}
+
+
+def render_guide(lang="fr", preset=None, brand="BeMeshLink", origin=""):
+    """How to join the mesh, for those who search before they know the site: the join view's words at an address of their own.
+    ``preset``: the radio settings the last analysis measured (meta.radio.preset); without it the page gives no figure."""
+    messages, settings = _messages("guide", lang), ""
+    tr = lambda text: messages.get(text, text)
+    if preset and preset.get("mhz"):
+        rows = (("Frequency", f"{_figure(preset['mhz'], lang, 3)} <small>MHz</small>"), ("Bandwidth", f"{_figure(preset['bw_khz'], lang, 1)} <small>kHz</small>"),
+                ("Spreading factor", f"SF{preset['sf']}"), ("Coding rate", f"CR{preset['cr']}"))
+        settings = '<dl class="pg-figures is-settings">' + "".join(f"<div><dt>{tr(name)}</dt><dd>{value}</dd></div>" for name, value in rows) + "</dl>"
+        if preset.get("cr_share"):
+            settings += f'<p class="pg-help">{tr("Measured on {} of the receptions of the last analysis.").format(_percent(preset["cr_share"], lang))}</p>'
+    title, description, content = _content("guide", lang, {
+        "__SETTINGS__": settings, "__COMMANDS__": "\n".join(REPEATER_COMMANDS), "__HOME__": HOMES[lang], "__STATUS__": f"/{STATUS_PAGES[lang]}",
+        "__SOLAR__": f"/{SOLAR_PAGES[lang]}", "__FLASH__": f"/{FLASH_PAGES[lang]}", "__LAW__": LAW[lang]})
+    return page(lang, f"{title} · {brand}", content, pages={code: f"/{path}" for code, path in GUIDE_PAGES.items()}, css=_css(font=False), brand=brand,
+                home=HOMES[lang], links=head_links(lang, GUIDE_PAGES, title, description, brand, origin), root="/")
 
 
 def render_flash(lang="fr", brand="BeMeshLink", origin=""):
@@ -804,7 +864,8 @@ def legal_links(lang):
 def legal_footer(lang, root, home):
     """The footer every page beside the dashboard carries: the way back, then the legal notices."""
     words = SHELL[lang]
-    links = (f'<a href="{STATUS_PAGES[lang]}">{words["status"]}</a><a href="{API_PAGES[lang]}">{html.escape(words["api"])}</a>'
+    guide = f'<a href="{GUIDE_PAGES[lang]}">{words["guide"]}</a>' if home in (PORTAL, *HOMES.values()) else ""     # Belgian settings: on the national site only
+    links = (f'<a href="{STATUS_PAGES[lang]}">{words["status"]}</a>{guide}<a href="{API_PAGES[lang]}">{html.escape(words["api"])}</a>'
              + legal_links(lang)).replace('href="', f'href="{root}')
     return f'<footer class="legal-foot"><a href="{home}">{words["home"]}</a>{links}</footer>'
 
