@@ -2,6 +2,8 @@
 
 *Étude rédigée le 7 décembre 2026, sur 17 jours d'historique de liens de l'instance bruxelloise de production (20 novembre au 7 décembre 2026, 90 801 lignes `link_days`, 10 283 paires orientées).*
 
+*C'est un document daté, complété le 18 décembre ([section 10](#10-étude-du-18-décembre--ce-qui-limite-le-modèle-version-262)) et le 26 décembre 2026 ([section 11](#11-étude-du-26-décembre--la-propagation-troposphérique-version-278)). Le modèle en service aujourd'hui est décrit dans [modele-production.md](modele-production.md).*
+
 Ce document répond à trois questions :
 
 1. Que fait le modèle radio actuel, et où sont ses limites mesurées ?

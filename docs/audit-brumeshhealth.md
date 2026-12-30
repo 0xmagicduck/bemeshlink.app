@@ -1,9 +1,22 @@
 # Audit de BruMesh Health (version d'origine)
 
-Projet audité : `01010101001/brumeshhealth.github.io`, script `brussels_mesh_health.py` (1 099 lignes) et page `index.html`.
-Données de comparaison : 24 h de trafic MeshCore brut (≈ 20 000 paquets uniques, ≈ 194 000 réceptions, 47 observateurs) collectées le 4 décembre 2026 et rejouées dans les deux logiques.
+BeMeshLink est né d'une relecture de BruMesh Health, un tableau de bord de santé du maillage bruxellois. Cet audit explique, mesures à l'appui, ce que ses chiffres mesuraient vraiment et ce que BeMeshLink fait à la place. Il s'adresse aux contributeurs et à quiconque compare les deux sites. C'est un document daté : ses chiffres sont ceux du 4 décembre 2026. La méthode actuelle est dans [methode.md](methode.md).
+
+- **Projet audité** : `01010101001/brumeshhealth.github.io`, script `brussels_mesh_health.py` (1 099 lignes) et page `index.html`.
+- **Données de comparaison** : 24 h de trafic MeshCore brut (≈ 20 000 paquets uniques, ≈ 194 000 réceptions, 47 observateurs), collectées le 4 décembre 2026 et rejouées dans les deux logiques.
+
+## Le verdict en bref
 
 Le script d'origine est clair, robuste aux variations de schéma de l'API, et sa grille de lecture (disponibilité, joignabilité, volume, RF) est pertinente. Les problèmes viennent des **données qu'il consomme**. Il ne voit pas les paquets, seulement ce que l'analyseur CoreScope d'ON8AR en a déjà résumé. Il hérite donc des biais de l'analyseur, surtout celui des observateurs, et en ajoute deux à cause de l'appariement par préfixe.
+
+| Pilier d'origine | Ce qu'il mesure en réalité | Section |
+|---|---|---|
+| Volume | un échantillon d'environ 6 h, rapporté à tout le réseau belge | [1](#1-une-seule-photo-de-lapi-pas-un-flux) |
+| Crédit de relais, donc disponibilité | tous les nœuds du pays qui partagent un premier octet | [2](#2-lappariement-par-préfixe-dun-octet) |
+| Signal | l'emplacement des observateurs | [3](#3-le-signal-mesure-les-observateurs-pas-les-répéteurs) |
+| Disponibilité | des heures d'horloge, même quand personne n'écoute | [4](#4-seuils-figés-sur-lhorloge-murale) |
+| RF, terme des sauts | une constante | [5](#5-pilier-rf-un-terme-toujours-plancher) |
+| Joignabilité | la couverture des observateurs | [6](#6-joignabilité-la-couverture-des-observateurs) |
 
 ## 1. Une seule photo de l'API, pas un flux
 
@@ -48,7 +61,7 @@ Conséquences :
 - **Un répéteur éteint peut rester « Active ».** Il suffit qu'un autre nœud avec le même premier octet apparaisse dans un chemin dans les 2 h.
 - Le poids de chaque répéteur (`traffic ** 0.65`) dépend de ce crédit faussé, et le pilier de disponibilité, qui vaut 35 points, en dépend aussi.
 
-*Méthode : mêmes paquets, avec la logique d'origine rejouée sur un seul chemin par paquet (celui de la première réception, comme un paquet groupé de l'API) et la définition de la région de `meshinsight` ; d'un côté le crédit « premier octet du chemin », de l'autre les relais résolus par inférence probabiliste (voir le README). Les ratios portent sur les répéteurs ayant au moins 20 relais résolus. Reproductible avec `python3 scripts/compare_original.py` ; les chiffres sont des ordres de grandeur, pas une reproduction octet par octet.*
+**Comment la comparaison est faite.** Mêmes paquets, avec la logique d'origine rejouée sur un seul chemin par paquet (celui de la première réception, comme un paquet groupé de l'API) et la définition de la région de `meshinsight` ; d'un côté le crédit « premier octet du chemin », de l'autre les relais résolus par [inférence probabiliste](methode.md#qui-a-relayé-quoi--résolution-des-sauts). Les ratios portent sur les répéteurs ayant au moins 20 relais résolus. Reproductible avec `python3 scripts/compare_original.py` ; les chiffres sont des ordres de grandeur, pas une reproduction octet par octet.
 
 ## 3. Le signal mesure les observateurs, pas les répéteurs
 
@@ -82,7 +95,7 @@ SILENT_THRESHOLD_H = 24.0  # Silent, puis Down
 - Le temps est mesuré en **heures murales**. Quand le seul observateur qui entend un répéteur tombe, le répéteur passe à « Quiet » puis « Down » alors qu'il fonctionne. Le test `test_observer_outage_is_not_a_repeater_outage` reproduit exactement ce cas.
 - Le bloc annonce (advert) suppose une cadence de 47 h, mais l'horloge de 25 répéteurs régionaux n'a jamais été réglée. Leurs horodatages signés ont 260 à 930 jours de retard.
 
-## 5. Pilier RF : un terme toujours plancher
+## 5. Pilier RF, un terme toujours plancher
 
 ```python
 hop_norm = 1.0 if avg_hops <= 3.0 else max(0.3, 1.0 - (avg_hops - 3.0) * 0.15)
@@ -90,42 +103,33 @@ hop_norm = 1.0 if avg_hops <= 3.0 else max(0.3, 1.0 - (avg_hops - 3.0) * 0.15)
 
 La longueur moyenne des chemins de flood est de **10,9 sauts**, donc `hop_norm` reste bloqué à 0,3. Les 30 % de ce pilier qui en dépendent sont une constante. Les longs chemins sont d'ailleurs normaux dans un maillage national, puisqu'un flood remonte jusqu'aux observateurs de Flandre et de Wallonie.
 
-## 6. Joignabilité
+## 6. Joignabilité, la couverture des observateurs
 
 `redundancy_ratio` compte les répéteurs « entendus par au moins 2 observateurs ». C'est une mesure de **couverture des observateurs**, pas de redondance radio du maillage : un répéteur peut avoir 6 voisins radio et un seul observateur à portée.
 
-## Ce que fait la nouvelle version
+## 7. Ce que BeMeshLink fait à la place
 
-| Problème | Réponse dans `meshinsight` |
-|---|---|
-| Photo de l'API | Collecte incrémentale par curseur, chevauchement et dédoublonnage ; magasin SQLite local de 7 jours ; référence horaire persistante |
-| Dépendance à ON8AR | Les paquets bruts sont redécodés localement et leur hachage est recalculé (860 sur 860 conformes). Sources interchangeables : CoreScope, MQTT, votre propre radio compagnon, JSONL |
-| Préfixes d'un octet | Inférence probabiliste par propagation de croyance sur l'arbre de propagation de chaque paquet, avec un a priori de distance et des ancres aux observateurs ; respect de la taille 1, 2 ou 3 octets ; exclusion des compagnons et capteurs |
-| Signal centré sur les observateurs | Modèle d'effets fixes `SNR = μ + émetteur + récepteur + β·log10(d)` ; SNR mesuré **par les répéteurs eux-mêmes** (DISCOVER_RESP, TRACE) ; score RF fondé sur la marge débiaisée à 5 km |
-| Seuils fixes | Vivacité bayésienne : temps mesuré en exposition des observateurs, silence comparé à la distribution des intervalles **propre à chaque nœud** |
-| Identité | Signatures Ed25519 des annonces vérifiées localement ; une annonce falsifiée ne renomme ni ne déplace un nœud |
-| Joignabilité | Graphe radio inféré : points d'articulation, ponts, impact d'isolement, k-core, centralité |
-| Pas d'incertitude | Intervalles bootstrap à 90 % ; analyse « on retire un observateur » |
-
-## Ce qui change par rapport à l'original
-
-| | BruMesh Health (origine) | meshinsight |
+| | BruMesh Health (origine) | BeMeshLink |
 |---|---|---|
-| Donnée d'entrée | 1 instantané : `/api/packets?limit=5000` (≈ 6 h), `/api/nodes`, `/api/stats` | Flux brut incrémental (curseur, chevauchement, dédoublonnage), conservé 7 jours dans SQLite |
-| Décodage | Champs déjà décodés par l'analyseur | Décodeur MeshCore local (en-tête, transport, chemins de 1 à 3 octets, ADVERT, TRACE, CONTROL…), hachage recalculé et comparé |
+| Donnée d'entrée | 1 instantané : `/api/packets?limit=5000` (≈ 6 h), `/api/nodes`, `/api/stats` | Flux brut incrémental (curseur, chevauchement, dédoublonnage), conservé 7 jours dans SQLite ; référence horaire persistante |
+| Décodage | Champs déjà décodés par l'analyseur | Décodeur MeshCore local (en-tête, transport, chemins de 1 à 3 octets, ADVERT, TRACE, CONTROL…), hachage recalculé et comparé (860 sur 860 conformes) |
 | Sources | ON8AR uniquement | CoreScope (n'importe quelle instance), MQTT `meshcoretomqtt`, **votre propre radio compagnon**, journaux JSONL |
-| Identité des nœuds | Annuaire de l'analyseur | Annonces **vérifiées Ed25519** localement ; l'annuaire n'est qu'un amorçage facultatif (`--no-seed`) |
-| Attribution des relais | Premier octet du saut (`hop[:2]`) | Inférence probabiliste sur l'arbre de propagation de chaque paquet |
-| Vivacité | Heures murales depuis le dernier paquet (2 h / 12 h / 24 h) | Modèle bayésien : temps compté en exposition des observateurs, silence comparé aux intervalles propres au nœud |
-| Signal | Médiane du SNR **aux observateurs** | Modèle à effets fixes émetteur + récepteur + distance ; SNR mesuré **par les répéteurs** (DISCOVER_RESP, TRACE) |
-| Robustesse | Observateurs entendus ≥ 2 | Graphe radio : points d'articulation, ponts, impact d'isolement, k-core, centralité |
-| Incertitude | Aucune | Intervalles bootstrap à 90 %, analyse « retirer un observateur » |
+| Identité des nœuds | Annuaire de l'analyseur | Annonces **vérifiées Ed25519** localement ; une annonce falsifiée ne renomme ni ne déplace un nœud ; l'annuaire n'est qu'un amorçage facultatif (`--no-seed`) |
+| Attribution des relais | Premier octet du saut (`hop[:2]`) | Inférence probabiliste par propagation de croyance sur l'arbre de propagation de chaque paquet, avec un a priori de distance et des ancres aux observateurs ; respect de la taille 1, 2 ou 3 octets ; exclusion des compagnons et capteurs |
+| Vivacité | Heures murales depuis le dernier paquet (2 h / 12 h / 24 h) | Modèle bayésien : temps compté en exposition des observateurs, silence comparé à la distribution des intervalles **propre à chaque nœud** |
+| Signal | Médiane du SNR **aux observateurs** | Modèle à effets fixes `SNR = μ + émetteur + récepteur + β·log10(d)` ; SNR mesuré **par les répéteurs eux-mêmes** (DISCOVER_RESP, TRACE) ; score RF fondé sur la marge débiaisée à 5 km |
+| Joignabilité et robustesse | Répéteurs entendus par au moins 2 observateurs | Graphe radio inféré : points d'articulation, ponts, impact d'isolement, k-core, centralité |
+| Incertitude | Aucune | Intervalles bootstrap à 90 % ; analyse « on retire un observateur » |
 
-## Constats historiques sur le maillage bruxellois (4 décembre 2026, 18 h)
+Ce tableau décrit la première version de BeMeshLink. Le modèle radio, la couche apprise et le score ont changé depuis : voir [methode.md](methode.md) et [score.md](score.md).
+
+## 8. Ce que ces données disaient du maillage bruxellois (4 décembre 2026, 18 h)
+
+Les mêmes 24 h de trafic, lues avec la nouvelle méthode, donnaient les constats suivants. Ils décrivent le réseau de ce jour-là, pas celui d'aujourd'hui : l'état actuel est sur [bemeshlink.app](https://bemeshlink.app).
 
 - **Score historique 80,5 / 100** (IC à 90 % : 77,3 à 83,0), calculé avec l'ancien pilier RF. Vivacité 96, résilience 82, RF 54, flux 100, congestion 64.
 - **64 répéteurs régionaux sur 70 en service sont « up »**. BE-JET-C7 est réellement silencieux depuis plus de 20 h ; ON8AR ne lui attribue plus de relais certain depuis la même heure.
-- **6 points de défaillance uniques** : un relais dont la perte coupe des nœuds régionaux du maillage principal (par exemple les nœuds 3090 d'Overijse).
+- **6 points de défaillance uniques**, c'est-à-dire des relais dont la perte coupe des nœuds régionaux du maillage principal (par exemple les nœuds 3090 d'Overijse).
 - **38 % des floods régionaux utilisent encore des hachages d'un octet.** 28 des 75 répéteurs régionaux partagent leur octet avec un autre relais proche. Configurer les nœuds pour des hachages de chemin de 2 ou 3 octets lèverait l'ambiguïté pour tous les analyseurs.
 - **ARB01 et ARB02 collisionnent même sur 2 octets** (`A2B0`), et seuls des chemins à 3 octets les distinguent.
 - **Horloges** : 36 répéteurs ok, 1 en dérive, 14 jamais réglés depuis leur dernier démarrage (uptime lisible pour ceux qui partent de l'époque 2024 : de quelques minutes à 168 jours), 9 en avance, et 1 qui vient de redémarrer (be-bru-deheyn, dont l'horloge était juste avant le reboot). Les 9 horloges en avance le sont presque exactement de 1, 2, 3 ou 4 × 28 h : une telle régularité suggère une cause commune à chercher. Sur les 61 répéteurs comparables, ces catégories concordent avec la sévérité affichée par ON8AR.

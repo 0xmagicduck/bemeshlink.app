@@ -30,11 +30,15 @@ Les mainteneurs précisent et font respecter ces règles. Ils prennent des mesur
 
 ## Portée
 
-Ce code s'applique à tous les espaces du projet (dépôt, issues, pull requests, discussions) et lorsqu'une personne représente officiellement le projet dans un espace public.
+Ce code s'applique à tous les espaces du projet (dépôt, issues, pull requests, page « Idées et bugs » du site) et lorsqu'une personne représente officiellement le projet dans un espace public.
 
 ## Signaler un comportement
 
-Signalez tout comportement abusif, harcelant ou inacceptable au mainteneur du projet, en privé, via son profil GitHub ([0xmagicduck](https://github.com/0xmagicduck)). Tous les signalements sont examinés rapidement et équitablement, dans le respect de la vie privée et de la sécurité de la personne qui signale.
+Signalez tout comportement abusif, harcelant ou inacceptable au mainteneur du projet, en privé : écrivez à [support@bemeshlink.app](mailto:support@bemeshlink.app) ou passez par son profil GitHub ([0xmagicduck](https://github.com/0xmagicduck)).
+
+Des agents IA peuvent lire cette boîte avant une personne. Dans le premier message, dites seulement que vous voulez signaler un comportement, sans nom ni détail, et demandez une personne.
+
+Tous les signalements sont examinés rapidement et équitablement, dans le respect de la vie privée et de la sécurité de la personne qui signale.
 
 ## Mesures
 

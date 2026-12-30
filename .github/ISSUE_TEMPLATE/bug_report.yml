@@ -1,5 +1,5 @@
 name: Bug
-description: Quelque chose plante ou se comporte mal (CLI, API, MCP, tableau de bord, déploiement).
+description: Quelque chose plante ou se comporte mal (tableau de bord, pages du site, API, MCP, ligne de commande, déploiement).
 title: "[Bug] "
 labels: ["bug"]
 body:
@@ -15,10 +15,16 @@ body:
         - Collecte / sources / décodeur
         - Analyse / modèles
         - Tableau de bord
+        - Autre page du site (Mon nœud, Mon répéteur, canaux, images, idées)
+        - Merle (assistant)
+        - Support
         - API HTTP / OpenAPI
         - MCP
         - Wardriving
-        - Déploiement (serveur maison, GitHub Pages)
+        - Calcul communautaire (worker)
+        - Intégration Home Assistant
+        - BBS MeshCore
+        - Déploiement (VPS, serveur maison)
         - Autre
     validations:
       required: true
@@ -51,7 +57,7 @@ body:
     attributes:
       label: Version
       description: "`meta.version` dans report.json, `/api/v1/meta`, ou le commit (`git rev-parse --short HEAD`)."
-      placeholder: "2.14.2"
+      placeholder: "2.100.0"
   - type: input
     id: env
     attributes:

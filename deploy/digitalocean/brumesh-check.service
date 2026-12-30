@@ -1,5 +1,5 @@
 [Unit]
-Description=Check BruMesh ingestion and archive freshness
+Description=Check BeMeshLink ingestion and archive freshness
 RequiresMountsFor=/srv/brumesh
 
 [Service]

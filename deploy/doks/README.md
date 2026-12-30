@@ -1,6 +1,6 @@
-# BruMesh Insight sur DigitalOcean Kubernetes
+# BeMeshLink sur DigitalOcean Kubernetes (historique)
 
-> Historique : la production n’utilise plus DOKS depuis la 2.56.1 : ce qui suit décrit l’ancien cluster `brumesh-production`. Voir [deploy/home/README.md](../home/README.md). Restent utilisés : `Dockerfile` (image de l’origine), `runtime.py`, `smoke.py`, `bootstrap/state.py`, `chart/files/mosquitto.conf` (le chart reste vérifié par la CI) et la redirection GitHub Pages (`pages/`).
+> Historique : la production n’utilise plus DOKS depuis la 2.56.1 : ce qui suit décrit l’ancien cluster `brumesh-production`. La production tourne sur un VPS : voir [deploy/vps/README.md](../vps/README.md), et [deploy/home/README.md](../home/README.md) pour le lanceur. Restent utilisés : `Dockerfile` (image de l’origine), `runtime.py`, `smoke.py`, `bootstrap/state.py`, `chart/files/mosquitto.conf` (le chart reste vérifié par la CI) et la redirection GitHub Pages (`pages/`). Le workflow `doks.yml` décrit plus bas a été retiré du dépôt.
 
 Le cluster `brumesh-production` tourne dans `ams3`, avec deux à trois workers CPU de 4 vCPU et 8 Gio chacun et un plan de contrôle haute disponibilité. Le load balancer TCP préserve l’adresse du visiteur pour Caddy, qui sert les certificats et route les quatorze domaines. Le PVC `brumesh-state` utilise `do-block-storage-retain`. SQLite et son journal WAL restent sur le même volume bloc. Le StatefulSet a une seule réplique, et les CronJobs accèdent au PVC sur le même nœud. Un redéploiement ou un transfert du volume peut interrompre les requêtes. L’entraînement radio garde son application Modal dédiée.
 
@@ -10,7 +10,7 @@ Le cluster `brumesh-production` tourne dans `ams3`, avec deux à trois workers C
 
 Le dimensionnement cible est estimé à 166 $ HT par mois. Cette estimation comprend les deux workers (96 $), le plan de contrôle HA (40 $), le load balancer réseau (15 $), le volume de 50 Gio (5 $), le registre Basic (5 $) et le forfait Spaces (5 $). Avec le snapshot du relais et l’IP réservée conservés après la migration (environ 5,23 $ HT), le total atteint environ 191 € TTC au taux BCE du 8 décembre 2026 et avec la TVA de 21 %. Les opérations variables, la fiscalité et le taux de change peuvent modifier la facture.
 
-Le budget BruMesh vise 200 € par mois. La configuration autorise un troisième worker en cas de besoin. Un troisième worker actif tout le mois porterait l’estimation à environ 245 € TTC, snapshot et IP réservée compris. Deux workers permettent déjà de remonter le volume sur un nœud disponible. Pour fixer la capacité à deux, définissez `worker_max_count = 2`.
+Le budget BeMeshLink vise 200 € par mois. La configuration autorise un troisième worker en cas de besoin. Un troisième worker actif tout le mois porterait l’estimation à environ 245 € TTC, snapshot et IP réservée compris. Deux workers permettent déjà de remonter le volume sur un nœud disponible. Pour fixer la capacité à deux, définissez `worker_max_count = 2`.
 
 [Tarifs DOKS](https://docs.digitalocean.com/products/kubernetes/details/pricing/) · [Tarifs des load balancers](https://docs.digitalocean.com/products/networking/load-balancers/details/pricing/) · [IP réservées](https://docs.digitalocean.com/products/networking/reserved-ips/details/pricing/) · [Snapshots](https://docs.digitalocean.com/products/snapshots/details/pricing/) · [Plafonds Modal](https://modal.com/docs/guide/budgets) · [Taux BCE](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/eurofxref-graph-usd.en.html)
 
@@ -30,7 +30,7 @@ Conservez l’état Terraform dans un emplacement privé et sauvegardé. Il cont
 kubectl apply -f deploy/doks/bootstrap/namespace.yaml
 ```
 
-Le cluster utilise le registre privé DOCR et un Secret `brumesh-registry` en lecture seule. La configuration de l’origine s’importe via `bootstrap/secrets.py`, à partir d’une archive privée dont les chemins sont relatifs à `/`. Incluez `etc/brumesh/config.json`, `etc/brumesh/{push,wardrive,spaces,modal,private}.env` et `etc/mosquitto/brumesh-private.{acl,passwd}`. Si `push.env` référence un fichier VAPID, fournissez-le via `--vapid-key`. Conservez les clés VAPID et MQTT pour préserver les abonnements et les observateurs. Après la bascule, créez deux clés Spaces limitées aux buckets BruMesh pour DOKS, vérifiez l’écriture avec chacune, puis passez les clés Spaces du serveur maison en lecture seule. La clé historique d’archivage suit `legacy_relay_enabled` dans Terraform.
+Le cluster utilise le registre privé DOCR et un Secret `brumesh-registry` en lecture seule. La configuration de l’origine s’importe via `bootstrap/secrets.py`, à partir d’une archive privée dont les chemins sont relatifs à `/`. Incluez `etc/brumesh/config.json`, `etc/brumesh/{push,wardrive,spaces,modal,private}.env` et `etc/mosquitto/brumesh-private.{acl,passwd}`. Si `push.env` référence un fichier VAPID, fournissez-le via `--vapid-key`. Conservez les clés VAPID et MQTT pour préserver les abonnements et les observateurs. Après la bascule, créez deux clés Spaces limitées aux buckets de BeMeshLink pour DOKS, vérifiez l’écriture avec chacune, puis passez les clés Spaces du serveur maison en lecture seule. La clé historique d’archivage suit `legacy_relay_enabled` dans Terraform.
 
 ## Publier les versions sur GitHub
 

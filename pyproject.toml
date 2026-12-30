@@ -12,6 +12,13 @@ license = "MIT"
 license-files = ["LICENSE"]
 dependencies = []
 
+[project.urls]
+Homepage = "https://bemeshlink.app"
+Documentation = "https://github.com/0xmagicduck/bemeshlink.app/blob/main/docs/README.md"
+Repository = "https://github.com/0xmagicduck/bemeshlink.app"
+Changelog = "https://github.com/0xmagicduck/bemeshlink.app/blob/main/CHANGELOG.md"
+Issues = "https://github.com/0xmagicduck/bemeshlink.app/issues"
+
 [project.optional-dependencies]
 mqtt = ["paho-mqtt>=1.6"]
 companion = ["meshcore"]

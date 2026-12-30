@@ -1,5 +1,7 @@
 # La ligne téléphonique de l'équipe IA
 
+Ce guide s'adresse à la personne qui exploite le site et veut ouvrir une ligne téléphonique tenue par l'équipe IA. La ligne est facultative et fermée par défaut. Ce qu'entend l'appelant et ce qui vous revient sont dans [docs/support.md](../../docs/support.md#le-téléphone).
+
 Un numéro belge chez **Telnyx**, un menu à touches sur notre serveur, puis un agent **ElevenLabs** qui ne fait qu'entendre et parler : chaque phrase vient de notre serveur. Le code de la ligne est `meshinsight/team/phone.py`. Ce dossier règle les deux fournisseurs et fabrique les messages enregistrés.
 
 | Fichier | Rôle |
@@ -7,9 +9,21 @@ Un numéro belge chez **Telnyx**, un menu à touches sur notre serveur, puis un 
 | `setup.py` | règle Telnyx et ElevenLabs, et vérifie leurs réglages. Il ne touche qu'à ce qui s'appelle « support-line » |
 | `messages.json`, `record.py` | les textes enregistrés, et de quoi en refaire les fichiers `meshinsight/web/vendor/phone-*.mp3` |
 
+## Sommaire
+
+- [Ce qu'il faut](#ce-quil-faut)
+- [Mise en service](#mise-en-service) : [les papiers et les comptes](#dabord-sans-rien-installer), puis [la technique](#ensuite-la-technique)
+- [Appels d'essai](#appels-dessai)
+- [Fermer la ligne tout de suite](#fermer-la-ligne-tout-de-suite)
+- [Cloudflare](#cloudflare)
+- [Ce que chacun garde](#ce-que-chacun-garde)
+- [Ce que cela coûte](#ce-que-cela-coûte)
+- [Quand le solde de Telnyx est bas](#quand-le-solde-de-telnyx-est-bas)
+- [Changer un message enregistré](#changer-un-message-enregistré)
+
 ## Ce qu'il faut
 
-- L'équipe IA déjà en service ([guide maison](../home/README.md#léquipe-ia-et-la-boîte-mail)).
+- L'équipe IA déjà en service ([mise en service](../home/README.md#léquipe-ia-et-la-boîte-mail)).
 - Un compte Telnyx avec 10 à 20 $ de solde et le numéro **actif**. Tant que la commande attend un document, `setup.py` dit lequel et ne change rien au numéro.
 - Un abonnement ElevenLabs Creator.
 - Une clé d'API de chaque fournisseur, chacune dans un fichier à elle seule sur votre ordinateur, lisible par vous seul (`chmod 600`). Le fichier ne contient que la clé, sur une ligne : `setup.py` refuse un commentaire ou une deuxième ligne. Aucune des deux ne va sur le serveur.
@@ -46,7 +60,7 @@ Dans cet ordre. N'allez pas plus loin tant qu'il manque un point : à l'étape 4
    ```
 
 2. **Régler.** Dans le portail de Telnyx, Programmable Voice, TeXML Bin, créez la page de secours avec le texte que l'étape 1 affiche : c'est ce qu'on entend quand notre serveur ne répond pas. Relancez ensuite la même commande avec `--fallback <adresse de cette page> --apply`. Elle crée `phone.key`, la clé de la ligne, si le fichier manque. Une seconde fois, elle ne change plus rien.
-3. **Le secret du serveur.** Copiez `phone.key` à côté de `mail.key`, dans `~/.local/share/brumesh-home`, et donnez-lui le même propriétaire ([sur le VPS](../vps/README.md#mot-de-passe-de-la-boîte-mail)). Gardez-en une copie dans votre gestionnaire de mots de passe : aucune sauvegarde ne le contient. `start.sh` le monte dans `/etc/brumesh/phone.key` et `run.py` lance l'API avec `--support-phone`, jamais en répétition. Hors du conteneur, `MESHINSIGHT_PHONE_KEY_FILE` donne un autre chemin.
+3. **Le secret du serveur.** Copiez `phone.key` à côté de `mail.key`, dans `~/.local/share/brumesh-home` sur le VPS, et donnez-lui le même propriétaire ([la commande](../vps/README.md#mot-de-passe-de-la-boîte-mail)). S'il y a une [seconde machine](../vps/README.md#deux-machines), copiez-l'y aussi. Gardez-en une copie dans votre gestionnaire de mots de passe : aucune sauvegarde ne le contient. `start.sh` le monte dans `/etc/brumesh/phone.key` et `run.py` lance l'API avec `--support-phone`, jamais en répétition. Hors du conteneur, `MESHINSIGHT_PHONE_KEY_FILE` donne un autre chemin.
 4. **La configuration.** Dans la section `team` de `config.json`, avec la clé publique que `setup.py` affiche, puis recréez le conteneur avec `start.sh`. **Dès ce moment, la page Support montre le numéro et la ligne répond à tous** ; la partie « Par téléphone » de la page Vie privée paraît en même temps.
 
    ```json

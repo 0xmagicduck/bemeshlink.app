@@ -20,4 +20,4 @@ try:
     stage.replace(health)
 except (OSError, KeyError, ValueError) as error:
     health.unlink(missing_ok=True)
-    raise SystemExit(f'BruMesh health check failed: {error}') from None
+    raise SystemExit(f'BeMeshLink health check failed: {error}') from None

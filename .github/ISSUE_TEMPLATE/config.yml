@@ -3,6 +3,12 @@ contact_links:
   - name: Tableau de bord en production
     url: https://bemeshlink.app
     about: Vérifiez d'abord l'état actuel du maillage et l'heure de génération de la page.
+  - name: Poser une question ou demander de l'aide
+    url: https://bemeshlink.app/support
+    about: Une question sur le site ou sur votre répéteur, sans compte GitHub.
+  - name: Proposer une idée sans compte GitHub
+    url: https://bemeshlink.app/idees
+    about: La page « Idées et bugs » du site, où l'on peut aussi voter.
   - name: Signaler une faille de sécurité
     url: https://github.com/0xmagicduck/bemeshlink.app/security/advisories/new
     about: En privé, jamais dans une issue publique (voir SECURITY.md).

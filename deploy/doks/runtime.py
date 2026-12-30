@@ -1,4 +1,4 @@
-"""Container entry points for the existing BruMesh services."""
+"""Container entry points for the existing BeMeshLink services."""
 from __future__ import annotations
 
 import argparse

@@ -1,5 +1,5 @@
 [Unit]
-Description=Collect and publish the BruMesh Insight dashboard
+Description=Collect and publish the BeMeshLink dashboard
 Wants=network-online.target
 After=network-online.target
 RequiresMountsFor=/srv/brumesh
