@@ -4,6 +4,15 @@ Les changements notables de BeMeshLink (paquet Python `meshinsight`) sont consig
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.102.0 — Des réponses MCP courtes
+
+Un assistant relié au serveur MCP recevait jusqu’à 960 Ko pour une seule question. Claude Code refuse au-delà de 25 000 jetons. Les chiffres et l’API HTTP ne changent pas.
+
+- **Taille.** Le résultat d’un outil compte 40 Ko au plus, 60 Ko pour un paquet. Les longues listes d’une section sont coupées, et `shortened` dit lesquelles et leur longueur complète. `get_mesh_section` accepte `path` et `offset` pour lire l’une d’elles page par page.
+- **Listes.** Une page de répéteurs, de pannes ou de paquets peut contenir moins d’éléments que `limit` : `next_offset` donne la suite.
+- **Outils.** Seules les sections présentes dans la dernière analyse sont annoncées. Les outils se déclarent non destructifs, et deux descriptions qui dictaient une conduite au modèle décrivent maintenant le résultat.
+- **Page API.** Des exemples de questions à poser et un dépannage de la connexion.
+
 ## 2.101.0 — Le site se trouve par une recherche
 
 Les moteurs de recherche ne voyaient de l’accueil qu’une soixantaine de mots, sans un seul lien, et les vues du tableau de bord n’ont pas d’adresse à elles. Aucun chiffre publié ne change.

@@ -275,7 +275,7 @@ Versions du protocole : `2025-11-25`, `2025-06-18`, `2025-03-26` et `2024-11-05`
 
 | Outil | Paramètres | Résultat |
 |---|---|---|
-| `get_mesh_section` | `section` | Une section du rapport qui n’est pas une collection |
+| `get_mesh_section` | `section`, `path`, `offset` | Une section du rapport qui n’est pas une collection |
 | `list_mesh_items` | `section`, `limit`, `offset`, `q`, `region`, `status` | Une page de `nodes`, `edges`, `observers` ou `insights` |
 | `get_mesh_item` | `section` (`nodes` ou `observers`), `id` | Un répéteur ou un observateur |
 | `get_node_history` | `id` | La disponibilité d’un répéteur |
@@ -285,11 +285,20 @@ Versions du protocole : `2025-11-25`, `2025-06-18`, `2025-03-26` et `2024-11-05`
 | `get_packet` | `hash` | Un paquet en détail |
 | `suggest_prefixes` | `lat`, `lon`, `limit`, `prefix` | Des préfixes libres, ou l’avis sur un préfixe |
 
-Chaque outil déclare un schéma de sortie et renvoie son résultat en `structuredContent` dès la version `2025-06-18`. Les résultats et les ressources sont plafonnés à 1 Mo, avec un message invitant à resserrer la requête (pagination, filtres, identifiant exact).
+Chaque outil déclare un schéma de sortie et renvoie son résultat en `structuredContent` dès la version `2025-06-18`.
+
+Le résultat d’un outil compte 40 000 octets au plus (60 000 pour un paquet), environ 17 000 jetons, pour tenir dans la conversation d’un assistant. Il voyage deux fois, en texte et en `structuredContent`, comme le protocole le recommande.
+
+- Une page peut contenir moins d’éléments que `limit` : suivez `next_offset`.
+- Dans une section, les longues listes sont coupées. `shortened` donne leur chemin et leur longueur complète, par exemple `{"nodes": 520}`. Une liste coupée garde son début, un historique garde sa fin.
+- Une grille encodée est remplacée par `null`, dans la section comme dans `shortened` : seule l’API HTTP la donne.
+- Pour lire une liste en entier, donnez son chemin dans `path`, puis avancez avec `offset` : `get_mesh_section(section="coverage", path="main", offset=0)`. Un `*` dans un chemin tient la place d’une position ou d’une clé : `provinces.*.links` se lit par `provinces.0.links`.
+
+`tools/list` et `resources/list` n’annoncent que les sections présentes dans la dernière analyse. L’API HTTP, elle, n’est pas coupée.
 
 ### Ressources MCP
 
-Chaque section qui n’est pas une collection est aussi une ressource, `brumesh://report/<section>`, par exemple `brumesh://report/score`. `brumesh://report/report` est le rapport complet : il dépasse le plafond de 1 Mo sur un grand réseau, prenez plutôt une section.
+Chaque section qui n’est pas une collection est aussi une ressource, `brumesh://report/<section>`, par exemple `brumesh://report/score`. `brumesh://report/report` est le rapport complet. Une ressource se lit entière, jusqu’à 1 Mo : le rapport d’un grand réseau dépasse ce plafond, prenez plutôt une section.
 
 ### Prompts MCP
 

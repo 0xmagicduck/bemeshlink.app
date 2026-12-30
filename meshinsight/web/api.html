@@ -49,6 +49,25 @@ __ROUTES__
         <textarea id="mcp-prompt" rows="5" aria-label="Setup prompt" readonly>Help me connect the __BRAND__ MCP server in this client. Use the Streamable HTTP endpoint __MCP_URL__ and the name __BRAND__. Show me where to add the server and how to verify the connection by reading the latest mesh health score.</textarea>
         <button class="pg-btn" type="button" data-copy="mcp-prompt" hidden>Copy prompt</button>
       </details>
+      <details class="pg-fold">
+        <summary>Questions to ask</summary>
+        <ul>
+          <li>Is the Belgian MeshCore mesh healthy right now, and which repeaters are down?</li>
+          <li>Can a MeshCore radio join the mesh from Brussels, latitude 50.85 and longitude 4.35, in the street and behind a window?</li>
+          <li>I am installing a repeater near Namur, latitude 50.47 and longitude 4.87. Which free prefix should I give it?</li>
+        </ul>
+      </details>
+      <details class="pg-fold">
+        <summary>If it does not work</summary>
+        <ul>
+          <li>The address shows an error in a browser: that is normal, only an MCP client can read it.</li>
+          <li>Choose the Streamable HTTP transport and no authentication.</li>
+          <li>Error 429: too many requests in one minute. Wait a minute, then ask again.</li>
+          <li>A section is unavailable: the latest analysis did not compute it. The other sections still answer.</li>
+          <li>A long list is cut: ask the assistant to read the rest of it.</li>
+        </ul>
+        <a href="https://github.com/0xmagicduck/bemeshlink.app/issues" target="_blank" rel="noopener">Report a problem</a>
+      </details>
       <p id="copy-status" class="pg-state" role="status" data-copied="Copied." data-failed="Selected. Copy the text manually."></p>
     </section>
   </div>

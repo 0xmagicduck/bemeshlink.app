@@ -104,5 +104,16 @@
   "Atom feed of the outages that matter: important repeaters, those that cut others off, and groups that fell together": "Atom-feed van de storingen die tellen: belangrijke repeaters, repeaters die andere afsnijden, en groepen die samen uitvielen",
   "Belgian area code; the whole country by default": "Code van een Belgisch gebied; standaard het hele land",
   "Language of the entries": "Taal van de berichten",
-  "true: the outages under way; false: those that ended": "true: de lopende storingen; false: de storingen die voorbij zijn"
+  "true: the outages under way; false: those that ended": "true: de lopende storingen; false: de storingen die voorbij zijn",
+  "Questions to ask": "Vragen om te stellen",
+  "Is the Belgian MeshCore mesh healthy right now, and which repeaters are down?": "Is het Belgische MeshCore-netwerk nu gezond, en welke repeaters zijn uitgevallen?",
+  "Can a MeshCore radio join the mesh from Brussels, latitude 50.85 and longitude 4.35, in the street and behind a window?": "Kan een MeshCore-radio het netwerk bereiken vanuit Brussel, breedtegraad 50.85 en lengtegraad 4.35, op straat en achter een raam?",
+  "I am installing a repeater near Namur, latitude 50.47 and longitude 4.87. Which free prefix should I give it?": "Ik installeer een repeater bij Namen, breedtegraad 50.47 en lengtegraad 4.87. Welke vrije prefix geef ik hem?",
+  "If it does not work": "Als het niet werkt",
+  "The address shows an error in a browser: that is normal, only an MCP client can read it.": "Het adres toont een fout in een browser: dat is normaal, alleen een MCP-client kan het lezen.",
+  "Choose the Streamable HTTP transport and no authentication.": "Kies het transport Streamable HTTP en geen authenticatie.",
+  "Error 429: too many requests in one minute. Wait a minute, then ask again.": "Fout 429: te veel verzoeken in één minuut. Wacht een minuut en stel de vraag opnieuw.",
+  "A section is unavailable: the latest analysis did not compute it. The other sections still answer.": "Een sectie is niet beschikbaar: de laatste analyse heeft ze niet berekend. De andere secties antwoorden nog.",
+  "A long list is cut: ask the assistant to read the rest of it.": "Een lange lijst is ingekort: vraag de assistent om de rest te lezen.",
+  "Report a problem": "Een probleem melden"
 }

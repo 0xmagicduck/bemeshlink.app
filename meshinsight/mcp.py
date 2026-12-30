@@ -2,7 +2,7 @@
 
 The same ``process_request`` entry point serves the Streamable HTTP transport
 in ``api.py``: tools, resources and guided prompts over a published snapshot.
-Results are capped in size so one call cannot flood a client's context, and a
+Tool answers are cut to a size a model can read, saying what was left out, and a
 faulty snapshot row yields a JSON-RPC internal error instead of killing the
 stdio loop.
 """
@@ -22,13 +22,17 @@ from .belgium import REGIONS
 from .coverage import DEVICES
 
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
-MAX_RESULT_BYTES = 1_000_000
+MAX_RESULT_BYTES = 40_000            # one tool answer, about 17,000 tokens: Claude Code refuses more than 25,000
+MAX_PACKET_BYTES = 60_000            # one packet: its receptions point at its transmissions, so neither list is cut alone
+MAX_RESOURCE_BYTES = 1_000_000       # one resource, read whole by a program
+MAP_KEYS = 40             # an object with more keys than this holds items (one per repeater), not fields
+MAX_TEXT = 2_000          # a longer string is an encoded grid, for a program and not for a model
 MAX_BATCH = 20            # requests of one JSON-RPC array
 LOG_LEVELS = ("debug", "info", "notice", "warning", "error", "critical", "alert", "emergency")
 # Every tool answers with the API envelope; the payload itself varies per tool
 # and section, so the schema stays permissive about ``data``.
 OUTPUT_SCHEMA = {"type": "object", "required": ["data"], "additionalProperties": True,
-                 "properties": {"generated": {}, "computed_at": {}, "data": {}}}
+                 "properties": {"generated": {}, "computed_at": {}, "data": {}, "shortened": {"type": "object"}}}
 RESOURCES = {
     f"brumesh://report/{section}": {"name": section, "description": description, "mimeType": "application/json"}
     for section, description in {**SECTIONS, "report": "Complete analysis snapshot"}.items()
@@ -40,14 +44,21 @@ TOOLS = {
         "description": "Read one non-collection section of the latest BeMeshLink analysis for the {region} mesh. "
                        "Use 'summary' for a plain-language status, 'meta' for freshness and counts, and 'score' for "
                        "the health score. Collections (nodes, edges, observers, insights) are not sections here: use "
-                       "list_mesh_items and get_mesh_item for those. Every result carries generated/computed_at.",
+                       "list_mesh_items and get_mesh_item for those. Every result carries generated/computed_at. The long lists of "
+                       "a large section are cut: 'shortened' maps the path of each to its full length (null for an encoded "
+                       "grid, which only the HTTP API gives). path, such as 'nodes' or 'coverage.cells', reads one list alone, "
+                       "page by page with offset and next_offset; a '*' in a path stands for a position or a key.",
         "inputSchema": {"type": "object", "required": ["section"], "additionalProperties": False,
-                        "properties": {"section": {"type": "string", "enum": sorted(set(SECTIONS) - COLLECTIONS)}}},
+                        "properties": {"section": {"type": "string", "enum": sorted(set(SECTIONS) - COLLECTIONS)},
+                                       "path": {"type": "string", "minLength": 1, "maxLength": 256,
+                                                "description": "Part of the section to read: field names, list positions or keys, joined by dots."},
+                                       "offset": {"type": "integer", "minimum": 0, "maximum": MAX_OFFSET, "default": 0,
+                                                  "description": "First entry of the list at path."}}},
     },
     "list_mesh_items": {
         "title": "List mesh items",
         "description": "List repeaters (nodes), links (edges), observers or findings (insights), paginated by "
-                       "limit/offset with next_offset. For nodes and observers, q matches a name fragment or an "
+                       "limit/offset with next_offset; a page may hold fewer items than limit. For nodes and observers, q matches a name fragment or an "
                        "identifier prefix, region=true keeps only regional members, and status (nodes only: up, "
                        "uncertain, likely-down, down, idle, retired) filters by repeater status. Use get_mesh_item "
                        "for one repeater or observer by exact id.",
@@ -79,8 +90,9 @@ TOOLS = {
         "title": "List outages",
         "description": "Repeater outages of the {region} mesh: open ones first, then the most important closed ones of the last "
                        "7 days. Each has the last sign of life, when it was declared, its end, the repeaters it cut off, what "
-                       "was seen at that moment (cause.code, 'unknown' most of the time: never present another code as proven) "
-                       "and what to check. Filter by Belgian area code (be-vbr, be-wal...) and open=true|false. 'groups' lists "
+                       "was seen at that moment (cause.code: a likely cause, not a proven one, and 'unknown' most of the time) "
+                       "and what to check. Filter by Belgian area code (be-vbr, be-wal...) and open=true|false; next_offset "
+                       "gives the next page, which may hold fewer items than limit. 'groups' lists "
                        "repeaters that fell within the same hour more often than chance would have it.",
         "inputSchema": {"type": "object", "required": [], "additionalProperties": False,
                         "properties": {"area": {"type": "string", "enum": sorted(REGIONS)}, "open": {"type": "boolean"},
@@ -92,7 +104,7 @@ TOOLS = {
         "description": "Can a MeshCore radio at this point reach the {region} main mesh? Returns the reach probability "
                        "for each setup (street: handheld outside, window: inside near glass, roof: antenna on the roof), "
                        "the requested device's probability, the repeaters most likely to answer with distance and "
-                       "direction, and advice. Use before telling anyone whether they can join from a given spot.",
+                       "direction, and advice. The result is a model's prediction, not a measurement.",
         "inputSchema": {"type": "object", "required": ["lat", "lon"], "additionalProperties": False,
                         "properties": {"lat": {"type": "number", "minimum": -90, "maximum": 90},
                                        "lon": {"type": "number", "minimum": -180, "maximum": 180},
@@ -102,7 +114,7 @@ TOOLS = {
         "title": "List recent packets",
         "description": "Latest MeshCore packets that touched the {region} region, newest first: type, route, origin, hops and "
                        "receptions. Filter by a node (full public key or its first hex bytes, at least 2) or a payload type, "
-                       "and paginate with limit/offset.",
+                       "and paginate with limit/offset: next_offset gives the next page, which may hold fewer items than limit.",
         "inputSchema": {"type": "object", "required": [], "additionalProperties": False,
                         "properties": {"node": {"type": "string", "pattern": "^[0-9a-fA-F]{2,64}$"},
                                        "type": {"type": "string", "enum": list(PACKET_TYPES)},
@@ -140,7 +152,7 @@ PROMPTS = {
         "arguments": [],
         "template": "Assess the health of the {region} MeshCore mesh using the BeMeshLink tools, and report in plain language.\n\n"
                     "1. Call get_mesh_section with section 'summary' and 'score', and note the generated/computed_at freshness. For a Belgian instance, also read 'areas': the score of each region and province, its evidence level and drop alerts.\n"
-                    "2. Call list_mesh_items for nodes with status 'down', then 'likely-down' (limit 10 each), and read the insights section.\n"
+                    "2. Call list_mesh_items for nodes with status 'down', then 'likely-down' (limit 10 each), then for insights.\n"
                     "3. For the weakest repeaters, call get_node_history when you have their public key.\n"
                     "Conclude with: overall level, the three most important problems, what is measured versus predicted, "
                     "and the next actions you recommend.",
@@ -252,11 +264,15 @@ def _call(snapshot, params, protocol):
         if name == "list_packets":
             return _result(packets_data(snapshot, args), protocol)
         if name == "get_packet":
-            return _result(packet_data(snapshot, args["hash"]), protocol)
+            return _result(packet_data(snapshot, args["hash"]), protocol, MAX_PACKET_BYTES)
         if name == "suggest_prefixes":
             return _result(prefixes_data(snapshot, args), protocol)
         if name == "check_reach":
             return _result(reach_data(snapshot, args), protocol)
+        if name == "get_mesh_section" and args.keys() & {"path", "offset"}:
+            path = args.get("path")
+            return _result(_part(section_data(snapshot, args["section"]), path, args.get("offset", 0)), protocol,
+                           at=tuple(path.split(".")) if path else ())
         key = args.get("id")
         filters = {k: v for k, v in args.items() if k not in ("section", "id")}
         data = section_data(snapshot, args["section"], filters, key)
@@ -265,14 +281,90 @@ def _call(snapshot, params, protocol):
     return _result(data, protocol)
 
 
-_TOO_LARGE = ("Result too large ({size} bytes, limit {limit}). Narrow the query: paginate with limit/offset, "
-              "filter by q, status or region, or fetch one item by its exact id instead of a whole section.")
+_TOO_LARGE = "Result too large ({size} bytes, limit {limit}): read a smaller part of it."
 
 
-def _result(data, protocol):
+def _part(envelope, path, offset):
+    """What a section holds at ``path``; a list, or an object that holds items, comes as a page."""
+    if path is None:
+        if offset:
+            raise APIError(400, "offset needs a path")
+        return envelope
+    value = envelope["data"]
+    for key in path.split("."):
+        if isinstance(value, dict) and key in value:
+            value = value[key]
+        elif isinstance(value, list) and re.fullmatch(r"[0-9]{1,9}", key) and int(key) < len(value):
+            value = value[int(key)]
+        else:
+            known = (f"fields here: {', '.join(map(str, list(value)[:MAP_KEYS]))}" if isinstance(value, dict) else
+                     f"a list of {len(value)}" if isinstance(value, list) else "nothing below this value")
+            raise APIError(404, f"No '{key}' in path '{path}' ({known})")
+    if isinstance(value, str) and len(value) > MAX_TEXT:
+        raise APIError(400, f"'{path}' is an encoded grid for programs: read the section from the HTTP API")
+    if isinstance(value, list) or isinstance(value, dict) and len(value) > MAP_KEYS:
+        value = {"items": _slice(value, offset, len(value)), "total": len(value), "offset": offset, "next_offset": None}
+    elif offset:
+        raise APIError(400, "offset needs the path of a list")
+    return {**envelope, "data": value}
+
+
+def _slice(value, start, stop):
+    return dict(list(value.items())[start:stop]) if isinstance(value, dict) else value[start:stop]
+
+
+def _shorten(value, keep, path, cut):
+    """A copy with at most ``keep`` entries in each list and no encoded grid; ``cut`` receives the path and full length
+    of each list it cuts, and the path of each grid."""
+    if isinstance(value, str) and len(value) > MAX_TEXT:
+        cut[".".join(path)] = None
+        return None
+    if isinstance(value, list) or isinstance(value, dict) and len(value) > MAP_KEYS:
+        total = len(value)
+        # a short list of plain values is a row or a profile by hour: cut, it no longer matches its columns
+        if total > keep and (total > MAP_KEYS or any(isinstance(x, (dict, list)) for x in value)):
+            name = ".".join(path)
+            cut[name] = max(total, cut.get(name, 0))
+            # a history is in time order, and its end is what a reader wants
+            value = _slice(value, total - keep, total) if "history" in path else _slice(value, 0, keep)
+        path = (*path, "*")
+        if isinstance(value, list):
+            return [_shorten(x, keep, path, cut) for x in value]
+        return {k: _shorten(x, keep, path, cut) for k, x in value.items()}
+    if isinstance(value, dict):
+        return {k: _shorten(x, keep, (*path, str(k)), cut) for k, x in value.items()}
+    return value
+
+
+def _fit(envelope, limit, at):
+    """The envelope within ``limit`` bytes: a page gives fewer items and moves its next_offset, the rest is shortened.
+    ``at`` is where in its section the data was read, so that a cut list is named by its path from the section."""
+    size, data = len(json_bytes(envelope)), envelope["data"]
+    paged = isinstance(data, dict) and {"items", "total", "offset", "next_offset"} <= data.keys()
+    if paged:
+        while size > limit and len(data["items"]) > 1:
+            keep = max(1, len(data["items"]) * limit // size)
+            data = {**data, "items": _slice(data["items"], 0, keep), "next_offset": data["offset"] + keep}
+            envelope = {**envelope, "data": data}
+            size = len(json_bytes(envelope))
+    for keep in (200, 100, 50, 25, 10, 5):
+        if size <= limit:
+            break
+        cut = {}
+        short = {**data, "items": _shorten(data["items"], keep, at, cut)} if paged and at else _shorten(data, keep, at, cut)
+        short = {**envelope, "data": short}
+        short["shortened"] = cut
+        size = len(json_bytes(short))
+        if size <= limit:
+            return short
+    return envelope
+
+
+def _result(data, protocol, limit=MAX_RESULT_BYTES, at=()):
+    data = _fit(data, limit, at)
     raw = json_bytes(data)
-    if len(raw) > MAX_RESULT_BYTES:
-        return {"content": [{"type": "text", "text": _TOO_LARGE.format(size=len(raw), limit=MAX_RESULT_BYTES)}],
+    if len(raw) > limit:
+        return {"content": [{"type": "text", "text": _TOO_LARGE.format(size=len(raw), limit=limit)}],
                 "isError": True}
     result = {"content": [{"type": "text", "text": raw.decode()}]}
     if protocol is not None and protocol >= "2025-06-18":
@@ -288,6 +380,15 @@ def _region_name(snapshot):
         return "the dashboard's"
 
 
+def _held(snapshot, sections):
+    """The sections of this snapshot among those given: some depend on an option of the analysis."""
+    try:
+        report = snapshot.read()
+    except APIError:
+        return list(sections)
+    return [s for s in sections if s in report or s == "report"]
+
+
 def _instructions(snapshot):
     region = _region_name(snapshot)
     return (f"Read-only BeMeshLink data for the {region} MeshCore mesh, from the latest published analysis "
@@ -296,8 +397,9 @@ def _instructions(snapshot):
             "name fragments or identifier prefixes; status filters repeaters; follow next_offset), inspect one "
             "with get_mesh_item, list outages with list_incidents, and use get_node_history for 30-day availability of a regional repeater. Use "
             "check_reach before advising whether a radio at a point can join the mesh, suggest_prefixes before "
-            "naming a prefix for a new repeater, and list_packets/get_packet for recent traffic. Results are "
-            "size-capped: narrow the query instead of fetching whole sections.")
+            "naming a prefix for a new repeater, and list_packets/get_packet for recent traffic. A long answer is "
+            "cut: 'shortened' names each list cut, with its full length, and get_mesh_section reads it alone by path. "
+            "A page may hold fewer items than limit: next_offset gives the next one.")
 
 
 def _list_page(items, params, size=100):
@@ -353,8 +455,11 @@ def _dispatch(snapshot, method, params, protocol):
     if method == "tools/list":
         region = _region_name(snapshot)
         tools = [{"name": name, **spec, "description": spec["description"].replace("{region}", region),
-                  "annotations": {"readOnlyHint": True, "openWorldHint": False}}
+                  "annotations": {"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False}}
                  for name, spec in TOOLS.items()]
+        schema = tools[0]["inputSchema"]      # get_mesh_section
+        held = _held(snapshot, schema["properties"]["section"]["enum"])
+        tools[0]["inputSchema"] = {**schema, "properties": {**schema["properties"], "section": {"type": "string", "enum": held}}}
         page, next_cursor = _list_page(tools, params)
         result = {"tools": page}
         if next_cursor is not None:
@@ -379,7 +484,8 @@ def _dispatch(snapshot, method, params, protocol):
             raise RpcError(-32602, "Invalid log level")
         return {}
     if method == "resources/list":
-        page, next_cursor = _list_page([{"uri": uri, **r} for uri, r in RESOURCES.items()], params)
+        page, next_cursor = _list_page([{"uri": f"brumesh://report/{s}", **RESOURCES[f"brumesh://report/{s}"]}
+                                        for s in _held(snapshot, [r["name"] for r in RESOURCES.values()])], params)
         result = {"resources": page}
         if next_cursor is not None:
             result["nextCursor"] = next_cursor
@@ -392,7 +498,7 @@ def _dispatch(snapshot, method, params, protocol):
             raise RpcError(-32002, "Unknown resource")
         data = section_data(snapshot, RESOURCES[uri]["name"])
         raw = json_bytes(data)
-        if len(raw) > MAX_RESULT_BYTES:
+        if len(raw) > MAX_RESOURCE_BYTES:
             raise RpcError(-32000, "Resource too large to return whole; read a single section resource "
                                    "or use the tools with filters instead")
         return {"contents": [{"uri": uri, "mimeType": "application/json", "text": raw.decode()}]}

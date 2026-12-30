@@ -104,5 +104,16 @@
   "Atom feed of the outages that matter: important repeaters, those that cut others off, and groups that fell together": "Flux Atom des pannes qui comptent : répéteurs importants, ceux qui en coupent d’autres et groupes tombés ensemble",
   "Belgian area code; the whole country by default": "Code d’une zone belge ; tout le pays par défaut",
   "Language of the entries": "Langue des entrées",
-  "true: the outages under way; false: those that ended": "true : les pannes en cours ; false : celles qui sont terminées"
+  "true: the outages under way; false: those that ended": "true : les pannes en cours ; false : celles qui sont terminées",
+  "Questions to ask": "Questions à poser",
+  "Is the Belgian MeshCore mesh healthy right now, and which repeaters are down?": "Le réseau MeshCore belge va-t-il bien en ce moment, et quels répéteurs sont en panne ?",
+  "Can a MeshCore radio join the mesh from Brussels, latitude 50.85 and longitude 4.35, in the street and behind a window?": "Une radio MeshCore peut-elle joindre le réseau depuis Bruxelles, latitude 50.85 et longitude 4.35, dans la rue et derrière une fenêtre ?",
+  "I am installing a repeater near Namur, latitude 50.47 and longitude 4.87. Which free prefix should I give it?": "J’installe un répéteur près de Namur, latitude 50.47 et longitude 4.87. Quel préfixe libre lui donner ?",
+  "If it does not work": "Si cela ne marche pas",
+  "The address shows an error in a browser: that is normal, only an MCP client can read it.": "L’adresse affiche une erreur dans un navigateur : c’est normal, seul un client MCP sait la lire.",
+  "Choose the Streamable HTTP transport and no authentication.": "Choisissez le transport Streamable HTTP et aucune authentification.",
+  "Error 429: too many requests in one minute. Wait a minute, then ask again.": "Erreur 429 : trop de requêtes en une minute. Attendez une minute, puis reposez la question.",
+  "A section is unavailable: the latest analysis did not compute it. The other sections still answer.": "Une section est indisponible : la dernière analyse ne l’a pas calculée. Les autres sections répondent toujours.",
+  "A long list is cut: ask the assistant to read the rest of it.": "Une longue liste est coupée : demandez à l’assistant d’en lire la suite.",
+  "Report a problem": "Signaler un problème"
 }
