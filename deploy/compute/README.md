@@ -46,7 +46,7 @@ Le site ne dépend d’aucun worker : quand personne ne prend une tâche, quand 
    Le secret se génère avec `python3 -c 'import secrets; print(secrets.token_urlsafe(32))'`.
 4. **Créer le schéma** avec `python -m meshinsight.compute migrate` dans l’image de l’origine. Pour le faire avant l’activation, lancer l’image ponctuellement avec le même `runtime.env` et le réseau de l’hôte.
 5. **Router le domaine des workers.** Ajouter le domaine au tunnel Cloudflare de l’origine et le faire pointer sur `http://127.0.0.1:8780`, avec le nom public conservé dans `Host`. Caddy ne sert que `/api/compute/v1/*` sur ce domaine. Vérifier la redirection de HTTP vers HTTPS et le contournement du cache sur les routes privées.
-6. **Protéger `/admin`.** Sur le domaine du site, `/admin` demande le login HTTP Basic `owner` et le secret configuré. Si vous utilisez Cloudflare Access, limiter aussi `/admin` et `/admin/*` à votre identité.
+6. **Protéger `/admin`.** Sur le domaine du site, `/admin` demande le login HTTP Basic `owner` et le secret configuré. Sur le site national, Cloudflare Access demande d’abord une connexion au compte de l’éditeur, sur `/admin` et `/admin/*` ([réglages](../vps/README.md#réglages-cloudflare)).
 7. **Recréer le conteneur de l’origine**, avec `start.sh` ou en relançant le déploiement : un simple `docker restart` ne relit pas `runtime.env`. Puis ouvrir `/admin`. Le serveur refuse de démarrer avec le coordinateur si son API écoute hors de la boucle locale.
 8. **Laisser les machines s’inscrire.** Il n’y a plus d’invitation depuis la 2.47 : ouvrir le mode bénévole dans `/admin`, puis [installer les workers](COMMUNITY.md#installer-un-worker-bénévole). Seul le propriétaire ouvre et ferme ce mode.
 
