@@ -388,7 +388,7 @@ class TestCoreScopeManners(SourcesTest):
         source = self.source([{"packets": [], "total": 0}], api_key="secret")
         source.collect(self.store)
         request = self.asked[0][1]
-        self.assertEqual(request.unredirected_hdrs, {"X-api-key": "secret"})
+        self.assertEqual(request.unredirected_hdrs, {"Authorization": "Bearer secret"})
         self.assertNotIn("secret", request.full_url)
         with self.assertRaisesRegex(RuntimeError, "key"):
             self.source([{}], api_key="").collect(self.store)
