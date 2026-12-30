@@ -1,7 +1,7 @@
 # The gateway of the telephone line: its own image, user and container, independent of the site (README.md, in French).
 #   docker build --no-cache -t bemeshlink-phone:<tag> deploy/phone
 FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS made
-RUN apk add --no-cache python3 python3-dev build-base cmake ninja git linux-headers ffmpeg
+RUN apk add --no-cache python3 python3-dev build-base cmake ninja git linux-headers sox
 
 # Piper publishes nothing for Alpine: its one compiled file is made here.
 ADD --checksum=sha256:f058bbda4dcba0ef028ca924208e5405cde32c96b44fe3b29ba06026a28dd4ba https://files.pythonhosted.org/packages/source/p/piper-tts/piper_tts-1.9.3.tar.gz /piper.tgz
@@ -20,7 +20,7 @@ ADD --checksum=sha256:7204f5ead17759278419129290e51ebb414f09f7ac6cd0e56753259295
 RUN sed -i 's/"voice": "fr"$/"voice": "fr-be"/' /voices/fr.onnx.json && grep -q fr-be /voices/fr.onnx.json && chmod -R a+rX /voices
 
 COPY sounds /sounds
-RUN mkdir /wav && for file in /sounds/*.mp3; do ffmpeg -v error -i "$file" -ar 8000 -ac 1 "/wav/$(basename "$file" .mp3).wav" || exit 1; done
+RUN mkdir /wav && for file in /sounds/*.mp3; do sox "$file" -r 8000 -c 1 -b 16 "/wav/$(basename "$file" .mp3).wav" || exit 1; done
 
 FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 RUN apk add --no-cache 'asterisk=~22' 'asterisk-srtp=~22' ca-certificates python3 py3-onnxruntime sox \
