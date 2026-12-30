@@ -41,7 +41,8 @@ test("the status follows the check: listening, heard, silent", () => {
   expect(heardStatus({ state: "ready", pk: "aa", rows: [], sent: 0, now: 1300 })).toEqual({ kind: "none" });
   expect(heardStatus({ state: "ready", pk: "aa", rows, sent: 1150, now: 1300 })).toEqual({ kind: "heard", observers: 1, receptions: 1 });
   expect(heardStatus({ state: "ready", pk: "aa", rows, sent: 1250, now: 1300 })).toEqual({ kind: "listening" });
-  expect(heardStatus({ state: "ready", pk: "aa", rows, sent: 1250, now: 1430 })).toEqual({ kind: "silent" });
+  expect(heardStatus({ state: "ready", pk: "aa", rows, sent: 1250, now: 1800 })).toEqual({ kind: "listening" });   // the next round of the collector may bring it
+  expect(heardStatus({ state: "ready", pk: "aa", rows, sent: 1250, now: 1850 })).toEqual({ kind: "silent" });
   expect(heardStatus({ state: "error", pk: "aa", rows, sent: 0, now: 1300 })).toEqual({ kind: "error" });
   expect(heardStatus({ state: "idle", pk: null, rows: [], sent: 0, now: 1300 })).toEqual({ kind: "choose" });
 });

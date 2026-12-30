@@ -68,7 +68,7 @@ test("choosing a node by name keeps it in the address and in this browser", asyn
   expect(location.hash).toBe(`#heard?node=${ME}`);
   expect(localStorage.getItem("mi-heard")).toBe(ME);
   await userEvent.click(screen.getByRole("button", { name: "I just sent an advert" }));
-  expect(screen.getByRole("status")).toHaveTextContent("Listening for BE-BRU-Mine… Receptions usually show up within a minute.");
+  expect(screen.getByRole("status")).toHaveTextContent("Listening for BE-BRU-Mine… Receptions usually show up within five minutes.");
 });
 
 test("a node picked in the list shows its name, and leaving the field keeps it even when two nodes share it", async () => {

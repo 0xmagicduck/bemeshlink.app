@@ -6,6 +6,7 @@ import { tr, locale } from "../i18n";
 import { ago, fmt, pct } from "../format";
 import { stateOf } from "../relays";
 import { STATUSES } from "../status";
+import { SHELL } from "../page";
 import { cssv, drawGlyph, esc, isDark, gridBytes, located, outerRings, pointerTip, reducedMotion, st, tipRow } from "./shared";
 
 const OSM = { tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"], attribution: "© OpenStreetMap" };
@@ -767,7 +768,8 @@ export function createAtlas(container, { report, paused = false, living = true, 
       if (turn === S.turn) dress();
       events(map);
       const text = S.base === "vector" ? "© OpenStreetMap · Protomaps" : "© OpenStreetMap";
-      credit.innerHTML = `<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">${esc(text)}</a>`;
+      const from = (SHELL.credits || []).map((c) => `<a href="${esc(c.href)}" target="_blank" rel="noopener">${esc(c.label)}</a>`).join(", ");
+      credit.innerHTML = `${from && tr("Data: {0}").replace("{0}", from) + " · "}<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">${esc(text)}</a>`;
       sources();
     } catch (error) {
       // the library loaded but the map could not be built (no WebGL context, a bad style): say so

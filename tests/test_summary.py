@@ -274,6 +274,16 @@ class TestReportSummary(unittest.TestCase):
                         self.assertIn(f"<li>{html.escape(node['name'])}</li>", head)
                     self.assertNotIn("__HOME_", page)
 
+    def test_the_home_credits_the_analyzer(self):
+        rep = {**self.rep, "meta": {**self.rep["meta"], "sources": [{"source": "corescope:analyzer.on8ar.eu"}, {"source": "mqtt:own"}]}}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "index.html"
+            for lang, said in (("fr", "Données : "), ("nl", "Gegevens: "), ("en", "Data: ")):
+                render(rep, path, lang)
+                page = path.read_text(encoding="utf-8")
+                self.assertIn(f'{said}<a href="https://analyzer.on8ar.eu">ON8AR</a></p>', page)
+                self.assertIn('"credits":[{"label":"ON8AR","href":"https://analyzer.on8ar.eu"}]', page)
+
 
 if __name__ == "__main__":
     unittest.main()

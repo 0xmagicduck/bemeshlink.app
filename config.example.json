@@ -34,9 +34,10 @@
     "blind_observers": 2
   },
   "sources": [
-    { "type": "corescope", "url": "https://analyzer.on8ar.eu", "seed_nodes": true, "page_size": 1000 },
+    { "type": "corescope", "url": "https://analyzer.on8ar.eu", "page_size": 1000,
+      "note": "Ask the operator for a key first (MESHINSIGHT_ON8AR_KEY): without one nothing is requested." },
     { "type": "corescope", "url": "https://corescope.example.org", "enabled": false },
-    { "type": "corescope", "url": "https://live.meshnet.lu", "label": "MeshCore Luxembourg", "seed_nodes": false, "interval_s": 60, "enabled": false,
+    { "type": "corescope", "url": "https://live.meshnet.lu", "label": "MeshCore Luxembourg", "seed_nodes": false, "enabled": false,
       "note": "Ask info@meshcore.lu first. Every reception also relayed by an earlier source is stored once." },
     { "type": "mqtt", "name": "mqtt:own", "host": "127.0.0.1", "port": 1883, "username_env": "MESHINSIGHT_MQTT_USER", "password_env": "MESHINSIGHT_MQTT_PASSWORD", "enabled": false,
       "note": "Our own broker, for the observers that publish straight to us." },

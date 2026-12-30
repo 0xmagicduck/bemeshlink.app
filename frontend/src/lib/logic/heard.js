@@ -49,7 +49,8 @@ export function heardStatus({ state, pk, rows, sent, now }) {
   if (["offline", "error", "ambiguous", "unknown", "loading"].includes(state)) return { kind: state };
   const fresh = sent ? rows.filter((p) => p.ts >= sent) : [];
   if (sent && fresh.length) return { kind: "heard", observers: observers(fresh), receptions: fresh.length };
-  if (sent) return { kind: now - sent < 180 ? "listening" : "silent" };
+  // the collector asks for new packets every five minutes: two rounds before calling it silence
+  if (sent) return { kind: now - sent < 600 ? "listening" : "silent" };
   if (pk) return rows.length ? { kind: "history", observers: observers(rows), receptions: rows.length } : { kind: "none" };
   return { kind: "choose" };
 }

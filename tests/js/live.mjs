@@ -38,7 +38,7 @@ const second = { id: 2, hash: "bb".repeat(32), ts: now, observer: "obs2", observ
 source.emit("hello", { generated: 1000, reset: true, packets: [first] });
 ok(feed.get().status === "online" && feed.get().packets.length === 1, "hello brings the recent history");
 ok(live.liveLabel(feed.get()) === "connected" && feed.get().latest === now - 1, "the state says connected, with the last reception");
-ok(live.liveBadge(feed.get(), now) && !live.liveBadge(feed.get(), now + 200), "the badge shows only after a recent reception");
+ok(live.liveBadge(feed.get(), now) && !live.liveBadge(feed.get(), now + 700), "the badge shows only after a recent reception");
 source.emit("packets", { packets: [first, second, { id: 3 }, null] });
 ok(feed.get().packets.length === 2, `replayed rows are deduplicated and broken ones skipped, got ${feed.get().packets.length}`);
 ok(feed.get().packets[0].id === 2, "newest first");

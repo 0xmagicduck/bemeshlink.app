@@ -4,6 +4,18 @@ Les changements notables de BeMeshLink (paquet Python `meshinsight`) sont consig
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.103.0 — ON8AR : quinze fois moins de requêtes, une clé et une mention
+
+Les paquets viennent d’[analyzer.on8ar.eu](https://analyzer.on8ar.eu), dont l’opérateur paie seul le serveur. La collecte l’interrogeait toutes les 10 secondes : en une semaine, 31 034 relevés, et chaque paquet téléchargé 7 fois (1 218 765 paquets lus pour 175 606 nouveaux). Elle suit maintenant ses conditions ([installation](docs/installation.md#les-conditions-don8ar)).
+
+- **Rythme.** Un relevé toutes les 5 minutes : environ 2 000 requêtes par semaine. Une minute de repos sépare toujours deux requêtes, nouvelles tentatives, pages suivantes et redémarrages compris (`gap_s`). Un long rattrapage avance par tranches de 6 h et ne recommence plus au début s’il est coupé.
+- **Seulement les nouveaux paquets.** Les listes d’observateurs et de nœuds d’ON8AR ne sont plus lues (`observers`, `seed_nodes`). Les paquets donnent le nom des observateurs, les annonces signées celui des nœuds. Le micrologiciel, le modèle et le bruit de fond des observateurs restent donc ceux du dernier relevé de l’annuaire.
+- **Clé.** `api_key_env` nomme la variable qui contient la clé de l’opérateur, `MESHINSIGHT_ON8AR_KEY` pour ON8AR. **Sans clé, rien n’est demandé** : une nouvelle installation doit d’abord l’obtenir, ou utiliser une autre source.
+- **Imposé.** Ces conditions s’appliquent à ON8AR même si `config.json` garde son ancienne entrée.
+- **Refus.** Après une réponse 401 ou 403, plus aucune requête pendant une heure, et un `Retry-After` est respecté en entier. Avant, la collecte insistait plus de deux fois par minute.
+- **Mention.** L’accueil et la carte affichent « Données : ON8AR », avec le lien.
+- **Ce qui change à l’écran.** Le flux en direct avance toutes les 5 minutes. « Suis-je entendu ? » écoute donc 10 minutes au lieu de 3. L’intégration Home Assistant (1.0.1) garde son compte de réceptions entre deux relevés.
+
 ## 2.102.1 — Un lien vers l’état des services
 
 - **Pied de page.** L’accueil et les pages du site mènent à [status.bemeshlink.app](https://status.bemeshlink.app), qui dit si les services de BeMeshLink fonctionnent. « État du réseau » reste la page des répéteurs.

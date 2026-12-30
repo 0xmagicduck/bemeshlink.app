@@ -22,6 +22,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zlib
+from collections import Counter
 from datetime import datetime, timezone
 
 from .. import __version__
@@ -31,6 +32,8 @@ from ..store import Store
 from .common import _num
 
 USER_AGENT = f"meshinsight/{__version__} (+https://bemeshlink.app; packet-level mesh health analysis)"
+SLICE_S = 6 * 3600.0
+REFUSED_S = 3600.0             # an operator who answers 401 or 403 is not asked again before this
 MAX_BODY = 256 * 1024 * 1024   # decoded bytes of one answer: a page of 5,000 packets is a tenth of it
 ROLE_TO_ADV = {"companion": 1, "chat": 1, "repeater": 2, "room": 3, "sensor": 4}
 
@@ -53,8 +56,12 @@ def epoch_to_iso(t: float) -> str:
 
 class CoreScopeSource:
     def __init__(self, base_url: str, name: str | None = None, timeout: int = 90, page_size: int = 5000,
-                 polite_delay: float = 0.5, verbose: bool = True, attempts: int = 3, interval_s: float | None = None):
-        """``attempts`` per request; ``interval_s``: how often the live collector polls this source."""
+                 polite_delay: float = 0.5, verbose: bool = True, attempts: int = 3, interval_s: float | None = None,
+                 api_key: str | None = None):
+        """``attempts`` per request; ``interval_s``: how often the live collector polls this source.
+        ``polite_delay``: seconds of rest between any two requests, pages and new attempts included, and before
+        the first one: a process that starts cannot know when the one before it asked.
+        ``api_key``: the operator's key; "" when one is needed and missing, and then nothing is asked."""
         self.base = base_url.rstrip("/")
         self.name = name or "corescope:" + urllib.parse.urlparse(self.base).netloc
         self.timeout = timeout
@@ -62,32 +69,49 @@ class CoreScopeSource:
         self.delay = polite_delay
         self.verbose = verbose
         self.attempts, self.interval_s = attempts, interval_s
+        self.api_key, self.free_at = api_key, time.monotonic() + polite_delay
 
     def log(self, msg: str):
         if self.verbose:
             print(f"[{self.name}] {msg}", file=sys.stderr)
 
+    def _wait_turn(self):
+        left = self.free_at - time.monotonic()
+        if left > max(60.0, self.delay):
+            raise RuntimeError(f"{self.base} asked us to stop, no request before {left:.0f} s")
+        if left > 0:
+            time.sleep(left)
+
     def _get(self, endpoint: str, params: dict | None = None):
+        if self.api_key == "":
+            raise RuntimeError(f"{self.base} needs a key from its operator, and none is set (api_key_env)")
         url = self.base + endpoint + ("?" + urllib.parse.urlencode(params) if params else "")
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json",
                                                    "Accept-Encoding": "gzip"})
+        if self.api_key:
+            req.add_unredirected_header("X-API-Key", self.api_key)      # never handed to another host
         last = None
         for attempt in range(self.attempts):
+            self._wait_turn()
+            rest = self.delay
             try:
                 with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                     return json.loads(self._body(resp))
             except urllib.error.HTTPError as exc:
                 last = exc
+                if exc.code in (401, 403):
+                    rest = REFUSED_S
+                    break
                 if 400 <= exc.code < 500 and exc.code not in (408, 429):
                     break
                 retry = exc.headers.get("Retry-After", "")
-                if attempt + 1 < self.attempts:
-                    time.sleep(min(60, int(retry)) if retry.isdecimal() else 2 + attempt * 3)
+                rest = max(rest, min(86400, int(retry)) if retry.isdecimal() else 2 + attempt * 3)
             except (OSError, http.client.HTTPException, EOFError, zlib.error, ValueError) as exc:
                 # refused or cut connection, short body, broken gzip, invalid text or JSON
                 last = exc
-                if attempt + 1 < self.attempts:
-                    time.sleep(2 + attempt * 3)
+                rest = max(rest, 2 + attempt * 3)
+            finally:
+                self.free_at = time.monotonic() + rest
         raise RuntimeError(f"GET {url} failed: {last}")
 
     def _body(self, resp) -> bytes:
@@ -140,7 +164,9 @@ class CoreScopeSource:
 
     # -------------------------------------------------------------- packets
     def _ingest_page(self, store: Store, packets: list[dict], stats: dict):
-        """Whatever has the wrong type is counted and skipped: one odd row must not block the feed for good."""
+        """Whatever has the wrong type is counted and skipped: one odd row must not block the feed for good.
+        The packets also name their observers: a source read without its directory still gives them a name."""
+        heard = {}
         for p in packets:
             raw = p.get("raw_hex") if isinstance(p, dict) else None
             if not raw:
@@ -186,6 +212,12 @@ class CoreScopeSource:
                     break
                 stats["new_packets"] += int(new_pkt)
                 stats["observations"] += int(new_obs)
+                last = heard.setdefault(text(obs_id), {"last_seen": ts})
+                last["last_seen"] = max(last["last_seen"], ts)
+                last.update({key: value for key, value in (("name", text(o.get("observer_name"))), ("iata", text(o.get("observer_iata"))),
+                                                           ("radio", text(o.get("radio")))) if value})
+        for observer, known in heard.items():
+            store.upsert_observer({"id": observer, **known}, self.name)
 
     def fetch_window(self, store: Store, since: float, until: float | None = None, ptype: int | None = None,
                      cursor_key: str | None = None) -> dict:
@@ -223,7 +255,6 @@ class CoreScopeSource:
             total = data.get("total")
             if (isinstance(total, int) and offset >= total) or (total is None and len(pkts) < limit):
                 break
-            time.sleep(self.delay)
         if cursor_key:
             store.set_cursor(cursor_key, str(end))
         store.log_ingest(self.name, stats["packets"], stats["observations"], stats["new_packets"],
@@ -237,7 +268,13 @@ class CoreScopeSource:
         c = store.get_cursor(key)
         now = time.time()
         since = (float(c) - overlap_min * 60) if c else now - backfill_hours * 3600
-        return self.fetch_window(store, since, cursor_key=key)
+        # a long catch-up goes by slices, each with its cursor: cut short, it does not download everything again
+        total = Counter()
+        while since < now:
+            stop = min(since + SLICE_S, now)
+            total.update(self.fetch_window(store, since, stop, cursor_key=key))
+            since = stop if stop == now else stop - 1
+        return dict(total)
 
     def backfill_adverts(self, store: Store, hours: float = 72.0) -> dict:
         key = self.name + ":adverts"
