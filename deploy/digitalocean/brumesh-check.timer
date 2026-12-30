@@ -1,5 +1,5 @@
 [Unit]
-Description=Check BruMesh freshness every five minutes
+Description=Check BeMeshLink freshness every five minutes
 
 [Timer]
 OnBootSec=2min

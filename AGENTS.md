@@ -3,11 +3,11 @@
 Instructions for coding agents, whatever the tool. `CLAUDE.md` only imports this file: edit here.
 
 <!-- bmad:context -->
-<!-- Verified 2026-12-18 against 8a515ea. Managed by bmad-project-context; edits inside this block are replaced on refresh. Keep anything you want preserved outside the markers. -->
+<!-- Verified 2026-12-30 against d2cec79. Managed by bmad-project-context; edits inside this block are replaced on refresh. Keep anything you want preserved outside the markers. -->
 
 ## BeMeshLink (`meshinsight`)
 
-Collects raw MeshCore packets and turns them into the health dashboard of the Belgian mesh (https://bemeshlink.app). Python 3.10+, standard library only in the core, SQLite locally and PostgreSQL in production, a React dashboard compiled into one HTML page that `render.py` fills with the report. The pipeline is sources → store → `Analyzer` → report dict → renderers. `docs/architecture.md` maps every module and `CONTRIBUTING.md` is the full contributor guide (both in French); `README.md` explains the modelling choices.
+Collects raw MeshCore packets and turns them into the health dashboard of the Belgian mesh (https://bemeshlink.app). Python 3.10+, standard library only in the core, SQLite locally and PostgreSQL in production, a React dashboard compiled into one HTML page that `render.py` fills with the report. `api.py` serves that report, an MCP server and the site's services (the assistant Merle, support, shared images, owners' pages, community compute), each with its own database. The pipeline is sources → store → `Analyzer` → report dict → renderers. `docs/architecture.md` maps every module, `CONTRIBUTING.md` is the full contributor guide, `docs/README.md` indexes every other guide, and `docs/methode.md` and `docs/score.md` explain the modelling choices (all in French).
 
 ## Policy
 
@@ -17,6 +17,7 @@ Collects raw MeshCore packets and turns them into the health dashboard of the Be
 - Never commit `data/`, `site/`, `config.json`, `.env`, `*.tfstate` or `*.tfplan`. Start local configuration from `config.example.json`.
 - Never add a third-party dependency to the core. Put it behind an optional extra in `pyproject.toml`, import it lazily and keep a pure Python fallback: the tests and CI run with no extra installed.
 - Write code, comments, docstrings, commit messages and pull request titles in English. Write the README, the guides (`CONTRIBUTING.md`, `docs/`, `deploy/*/README.md`) and `CHANGELOG.md` in French.
+- A change of behaviour updates the matching guide in the same pull request (table in `CONTRIBUTING.md`, section « Documentation »): `docs/<guide>.md` or `deploy/*/README.md`, never `README.md`, which is a short showcase. A change to personal data also updates `meshinsight/web/privacy.*.html` and `privacy-*.json` in the three languages.
 - A versioned change bumps the version in both `meshinsight/__init__.py` and `pyproject.toml` (CI fails when they differ) and adds an entry at the top of `CHANGELOG.md`: minor for a feature or changed published figures, patch for a fix, major only for an incompatible `schema_version`. Docs, CI and deploy-only changes take no version.
 - Treat `report.json` as a public contract (dashboard, API, MCP read it): adding a field is safe; renaming or removing one means adapting every reader and saying so in the pull request.
 
@@ -25,10 +26,12 @@ Collects raw MeshCore packets and turns them into the health dashboard of the Be
 - Every subcommand: `meshinsight/cli.py: main`. Orchestrator: `meshinsight/analysis.py: Analyzer.run()`, then `persist()`.
 - Dashboard: sources in `frontend/src/`, compiled page `meshinsight/web/app/index.html`, filled by `meshinsight/render.py`. Adding a view? Follow the steps in `docs/architecture.md`, section « Le tableau de bord ». Changing its look? Read `DESIGN.md`.
 - API and MCP: `meshinsight/api.py`, `meshinsight/mcp.py`. Community compute: `meshinsight/compute/`, `deploy/compute/`.
+- Site services: `meshinsight/assistant/` (Merle, `docs/assistant.md`), `meshinsight/support.py`, `team/` and `telegram.py` (support and its AI team, `docs/support.md`), `feedback.py`, `images.py`, `repeaters.py`, `mynode.py`, `channels.py`, `sky.py`. Their pages are plain files in `meshinsight/web/`, outside React.
+- Documentation: guides in `docs/`, indexed by `docs/README.md` (add a new guide there); production in `deploy/*/README.md`; `SECURITY.md` lists every exposed surface: extend it when you add a route that writes. Merle searches the guides of `GUIDES` in `meshinsight/assistant/docs.py`, so headings must make sense on their own.
 - Home Assistant integration: `custom_components/bemeshlink/`, `blueprints/` and `hacs.json` (HACS imposes these places), guide and test command in `docs/home-assistant.md`. It reads the public API only, shares no code with `meshinsight`, and carries its own version in `manifest.json`.
 - `bbs/` is a separate service (deployed by `deploy/bbs/`): share no code or data between it and `meshinsight`.
-- Production runs on a VPS described in `deploy/vps/README.md` (PlanetScale PostgreSQL, R2, Cloudflare Tunnel), started by `deploy/home/` (launcher and configuration, see its README); the GPU worker and the BBS stay on the home server. Do not extend the Terraform, systemd and Kubernetes parts of `deploy/digitalocean/` and `deploy/doks/`, which are history; those folders stay for what the home image and workflows still use (`spaces.py`, `runtime.py`, `Dockerfile`, `smoke.py`, the Modal apps, the Pages redirect).
-- Environment variables (`MESHINSIGHT_*`, `BEMESH_*`): documented in `README.md` and `deploy/home/README.md`.
+- Production runs on a VPS described in `deploy/vps/README.md` (PlanetScale PostgreSQL, R2, Cloudflare Tunnel), started by `deploy/home/` (launcher and configuration, see its README); the GPU worker and the BBS stay on the home server. Do not extend the Terraform, systemd and Kubernetes parts of `deploy/digitalocean/` and `deploy/doks/`, which are history; those folders stay for what the image and workflows still use (`mesh.caddy`, `spaces.py`, `regions.py`, `check.py`, `runtime.py`, `Dockerfile`, `mosquitto.conf`, `bootstrap/state.py`, `smoke.py`, the Modal apps, the Pages redirect).
+- Environment variables (`MESHINSIGHT_*`, `BEMESH_*`): documented in `docs/installation.md` and `deploy/home/README.md`.
 
 ## Running and verifying
 
@@ -37,8 +40,9 @@ Collects raw MeshCore packets and turns them into the health dashboard of the Be
 - Put global options before the subcommand: `python3 -m meshinsight --config config.json --db data/mesh.db analyze --out site`.
 - `python3 -m meshinsight run --out site` collects then analyzes; `analyze --out site` rebuilds from the local store without collecting; `serve` serves the dashboard and the API on :8081.
 - View the built page over HTTP (`python3 -m http.server -d site 8000`): the map does not load from `file://`.
-- A green local run may have skipped tests: `tests/test_wardrive_live.py` needs Node.js, `tests/test_fastgrid.py` and `tests/test_learnfast.py` need NumPy (and XGBoost), and the GPU is tested only when CuPy finds one.
-- `tests/test_i18n.py` fails when a dashboard string lacks a translation in `web/fr.json`, when `fr.json` holds a dead key, or when `web/nl.json` does not hold exactly the same keys.
+- A green local run may have skipped tests: about twenty modules need Node.js, `tests/test_fastgrid.py` and `tests/test_learnfast.py` need the `fast` extra, some of Merle's and the team's need `assistant`, the 3D models need `scan`, browser tests need `MESHINSIGHT_BROWSER_TESTS=1` and Chromium, and the GPU is tested only when CuPy finds one. CI installs neither `fast` nor `assistant`: run those yourself when you touch that code.
+- After a documentation change, run `python3 -m unittest tests.test_docs`: it fails on a dead link or anchor and on a guide missing from `docs/README.md`. Before renaming a heading, look for its links with `git grep '<file>.md#'`.
+- `tests/test_i18n.py` fails when a dashboard string lacks a translation in `web/fr.json`, when `fr.json` holds a dead key, or when `web/nl.json` does not hold exactly the same keys. After changing a view's texts, run `python3 scripts/build_site_texts.py`, or `tests/test_assistant.py` fails.
 - Replaying a copied store offline? Pass `now = max(observations.ts)`, or liveness and windows look empty.
 
 ## Conventions that differ from defaults
@@ -46,7 +50,7 @@ Collects raw MeshCore packets and turns them into the health dashboard of the Be
 - Python: four spaces, `snake_case`, `from __future__ import annotations`, a module docstring saying what the module computes and where its data comes from. Comments explain why, not what.
 - Dashboard: React 19, TypeScript strict, Tailwind 4, two spaces, `camelCase`. `frontend/src/app/` holds the shell, hash router and view registry, `design/` the tokens and shared components, `views/<view>/` one folder per view, `lib/` data, `tr()` and the map engines.
 - `frontend/src/lib/logic/` stays pure JavaScript (no JSX, no TypeScript, no React, JSDoc types allowed): the Python tests run these modules under Node through `tests/js/*.mjs`.
-- Change the dashboard with `npm --prefix frontend test`, then `npm --prefix frontend run build` and commit the rebuilt `meshinsight/web/app/` (the page and the 3D map script), `meshinsight/web/channels.js` and `meshinsight/web/model.js` with the sources (CI fails when they differ from a fresh build; pip and the Python jobs need no Node.js). `npm --prefix frontend run size` must stay under 350 KB gzip.
+- Change the dashboard with `npm --prefix frontend test`, then `npm --prefix frontend run build` and commit the rebuilt `meshinsight/web/app/` (the page, the 3D map and office scripts), `meshinsight/web/channels.js` and `meshinsight/web/model.js` with the sources (CI fails when they differ from a fresh build; pip and the Python jobs need no Node.js). Keep `npm --prefix frontend run size` under 350 KB gzip: it only warns, CI does not fail.
 - Keep the page free of third parties: CSS and the report inline; the app with its translations, the fonts and the two heavy grids (`render.py: PARTS`) in `vendor/` beside it, named by their content and loaded as classic scripts, so the page also opens from a file and offline; MapLibre and PMTiles from `vendor/` too; no external resource except map tiles. Nothing that names a node may go in a `vendor/` file: they are cached for a year.
 - Pass every visible string through `tr(...)` and add its translations to `web/fr.json` and `web/nl.json`.
 - Times are Unix seconds (UTC) everywhere. Never read the wall clock in a computation: the analyzer receives `now`.

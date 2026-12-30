@@ -1,5 +1,5 @@
 [Unit]
-Description=BruMesh private observers pilot: store the private broker's messages in private.db
+Description=BeMeshLink private observers pilot: store the private broker's messages in private.db
 Wants=network-online.target
 After=network-online.target mosquitto.service
 RequiresMountsFor=/srv/brumesh

@@ -1,24 +1,43 @@
-# BeMeshLink
+# Le design de BeMeshLink
 
-## Étude de marché
+Ce document fixe l’apparence, les mots et le comportement des interfaces de BeMeshLink : le tableau de bord, les pages à côté, la carte en 3D et l’assistant Merle. Il s’adresse à qui ajoute ou modifie une vue. Le contenu de chaque vue, lui, est décrit dans [docs/tableau-de-bord.md](docs/tableau-de-bord.md), et les règles de code dans [AGENTS.md](AGENTS.md).
 
-Comparaison qualitative des interfaces publiques consultées le 8 décembre 2026. Le parcours de référence part d’un aperçu régional, passe par une zone ou un relais précis et se termine sur une mesure vérifiable. Les critères sont la hiérarchie carte/données, l’accès au détail, la lisibilité des couches et l’adaptation aux petits écrans.
+**Avant de toucher à une vue**, les règles qui décident de presque tout :
 
-| Référence | Ce que l’interface permet de lire ou de faire | Application à BeMeshLink |
-| --- | --- | --- |
-| [MeshCore Node Map](https://map.meshcore.io/) | Recherche sur la carte, filtres par type de nœud et panneau de couverture lié à un point. | Conserver la carte dès l’accueil. Relier symbole, état et fiche du relais. Proposer le test de couverture dans la vue cartographique. |
-| [Windy](https://www.windy.com/articles/41954) | Les couches changent le phénomène représenté. La prévision ponctuelle s’ouvre depuis un lieu sur la carte. | Associer les couches aux légendes. Placer l’estimation de connexion à côté de la carte et directement sous celle-ci sur téléphone. |
-| [Grafana Geomap](https://grafana.com/docs/grafana/latest/visualizations/panels-visualizations/visualizations/geomap/) | Les couches servent des lectures différentes du même territoire. Le cadrage peut être lié aux données et les panneaux donnent accès aux détails. | Donner un cadrage régional réinitialisable, hiérarchiser les graphiques et répéter les mêmes conventions d’unités, de filtres et de sélection en mode Expert. |
-| [Flightradar24](https://www.flightradar24.com/) | Le produit ouvre sur le suivi cartographique. La recherche et les outils d’analyse restent accessibles depuis ce contexte. | Réserver la plus grande surface de l’accueil à la carte. Maintenir une recherche globale et ouvrir le détail par-dessus la vue en cours. |
-| [LightningMaps.org](https://www.lightningmaps.org/) | L’accès direct aux vues régionales et aux statistiques facilite la lecture d’un phénomène local. | Donner à chaque réseau une adresse durable et relier les tableaux de bord au répertoire belge. |
+1. **Une couleur n’a qu’un sens.** Vert, ambre, orange et rouge disent un état (le vert, aussi, une couverture ou une zone saine), et une [forme](#couleurs) double toujours celle d’un état.
+2. **Le jaune de la marque est un aplat** sous du texte noir ou sur la dalle noire, jamais une couleur de texte.
+3. **Ce qui parle du réseau porte une donnée.** Un décor ne ressemble jamais à une mesure, et ce qui n’est pas mesuré se dit « non mesuré ».
+4. **La réponse d’abord, en une phrase**, puis le détail.
+5. **Les jetons suffisent.** Une couleur, une ombre ou une durée absente de `design/tokens.css` n’a pas sa place dans une vue ; un rayon fait 4 px et il n’y a pas d’ombre.
+6. **Un mot par chose**, celui du [tableau des mots](#mots), dans les trois langues.
+7. **Tout se lit au clavier, sans couleur et sans mouvement** ([accessibilité](#accessibilité)).
 
 ## Direction visuelle
 
 BeMeshLink est un instrument de veille radio, vu de nuit. L’accueil répond dans l’ordre à trois questions : le réseau va-t-il bien, qu’est-ce qui est tombé, où et depuis quand, et quand cela a-t-il mal été cette semaine ? La phrase d’état, la carte et la bande des sept jours organisent cette lecture.
 
-La carte en 3D est l’élément mémorable de l’interface ; le reste reste sobre. C’est la même carte que le plan, qui se soulève et s’incline en 1,1 s : même cadrage, mêmes couches, mêmes gestes, sur l’accueil, Incidents et Carte. Le réseau y est posé dans un paysage (voir « Le décor vivant »), et rien de ce qui parle du réseau n’est décoratif. Le sol est l’altitude mesurée (une cellule tous les 250 m), agrandie 16 fois à l’échelle du pays et 2 fois à celle d’une ville. Chaque répéteur est une colonne dont la hauteur suit la racine de ses relais des 24 dernières heures ; ce qui est en panne ou incertain porte son symbole au sommet. Un arc relie chaque répéteur à celui avec qui il échange le plus, et ceux qui tiennent seuls une partie du maillage. Des paquets courent le long des arcs, plus vite sur les plus chargés. De près (à partir du zoom 13), la colonne devient ce qu’elle représente : un répéteur solaire, avec son mât, son boîtier, son panneau et son antenne. Le modèle ne décore pas, il se lit comme la colonne : seul le mât s’étire avec les relais, l’équipement garde sa taille, une bague porte la couleur de l’état et le symbole reste au sommet. Entre les zooms 12 et 13, la colonne s’affine en mât pendant que l’équipement grandit ; de loin, et si le modèle ne se charge pas, il n’y a que des colonnes. Pendant une relecture, le trafic de l’heure n’est pas connu : les colonnes ont toutes la même taille et les arcs disparaissent. « Entre provinces » reste à plat, car c’est une figure. La 3D est le premier affichage sur un grand écran, le plan sur téléphone ; le choix du lecteur est retenu. On peut figer le mouvement, tourner la carte avec un bouton et restaurer le cadrage. Avec la réduction des animations, la carte passe d’un état à l’autre sans mouvement et les paquets ne courent pas.
+### La carte en 3D
+
+La carte en 3D est l’élément mémorable de l’interface ; le reste reste sobre. C’est la même carte que le plan, qui se soulève et s’incline en 1,1 s : même cadrage, mêmes couches, mêmes gestes, sur l’accueil, Incidents et Carte. Le réseau y est posé dans un paysage (voir [Le décor vivant](#le-décor-vivant)), et rien de ce qui parle du réseau n’est décoratif.
+
+| Ce que l’on voit | Ce que cela mesure |
+| --- | --- |
+| Le sol | l’altitude mesurée (une cellule tous les 250 m), agrandie 16 fois à l’échelle du pays et 2 fois à celle d’une ville |
+| Une colonne | un répéteur ; sa hauteur suit la racine de ses relais des 24 dernières heures ; ce qui est en panne ou incertain porte son symbole au sommet |
+| Un arc | relie chaque répéteur à celui avec qui il échange le plus, et ceux qui tiennent seuls une partie du maillage |
+| Des paquets le long des arcs | courent plus vite sur les plus chargés |
+
+**De près** (à partir du zoom 13), la colonne devient ce qu’elle représente : un répéteur solaire, avec son mât, son boîtier, son panneau et son antenne. Le modèle ne décore pas, il se lit comme la colonne : seul le mât s’étire avec les relais, l’équipement garde sa taille, une bague porte la couleur de l’état et le symbole reste au sommet. Entre les zooms 12 et 13, la colonne s’affine en mât pendant que l’équipement grandit ; de loin, et si le modèle ne se charge pas, il n’y a que des colonnes.
+
+**Pendant une relecture**, le trafic de l’heure n’est pas connu : les colonnes ont toutes la même taille et les arcs disparaissent. « Entre provinces » reste à plat, car c’est une figure.
+
+**Premier affichage** : la 3D est le premier affichage sur un grand écran, le plan sur téléphone ; le choix du lecteur est retenu. On peut figer le mouvement, tourner la carte avec un bouton et restaurer le cadrage. Avec la réduction des animations, la carte passe d’un état à l’autre sans mouvement et les paquets ne courent pas.
+
+### L'identité « Chirp »
 
 L'identité « Chirp » (2.61) vient de la radio elle-même. Sur un spectrogramme, un symbole LoRa est une diagonale montante qui reboucle en haut de la bande : c'est le logo. Une trame entière (préambule, synchronisation, puis les octets du nom) forme la bande sous la marque. C'est le seul élément décoratif, et il se lit comme un vrai signal.
+
+### Couleurs
 
 | Rôle | Clair | Sombre |
 | --- | --- | --- |
@@ -34,11 +53,28 @@ L'identité « Chirp » (2.61) vient de la radio elle-même. Sur un spectrogramm
 
 Le jaune est un aplat : il porte du texte noir (bouton principal) ou se pose sur la dalle noire (repère de la vue ouverte, trame). Il ne sert jamais de couleur de texte ni d'aplat sur le zinc, où il ne se lit pas.
 
-Une couleur n'a qu'un sens. Les quatre couleurs d'état ne servent à rien d'autre qu'un état. Mesurées dans `theme.css` : contraste sur la page de 5,3 (vert), 3,1 (ambre), 4,7 (orange) et 7,2 (rouge) en clair, 9,3 · 13,6 · 8,3 · 5,4 en sombre ; écart OKLab (× 100) entre deux états d'au moins 10,9 en clair et 15,8 en sombre, et d'au moins 6,7 et 9,9 pour un lecteur daltonien (deutan, protan, tritan). L'ambre clair est donc une couleur de symbole, jamais de petit texte : `--warning-ink` (`#785600`) prend le relais. Un volume ordinaire (relais par heure, paquets) est à l'encre (`--data`), un score est une gamme à part : vert pâle quand la zone est saine, puis des tons de terre de plus en plus foncés (de plus en plus clairs en sombre) à mesure qu'il baisse, pour qu'une zone dégradée ne se lise jamais comme une bonne nouvelle. La couverture n'est verte qu'à partir d'une chance sur deux ; de 20 à 50 % elle est au gris de l'encre secondaire, dessous elle n'est pas peinte (`lib/engines/atlas.js: coverageClasses`, lu par toutes les cartes et les légendes). Un pont ou un répéteur fragile fonctionne encore : il est tracé à l'encre, pas en rouge. La forme double la couleur partout, légendes, barres et listes comprises : disque (en service), losange (incertain), triangle (panne probable), croix (en panne), anneau (annonce seule), point (inactif). Le tableau `lib/status.ts` relie une fois pour toutes un état, sa couleur et sa forme ; les composants et les cartes dessinent les mêmes tracés.
+**États.** Une couleur n'a qu'un sens. Les quatre couleurs d'état ne servent à rien d'autre qu'un état. Mesurées dans `theme.css` :
+
+| | Vert | Ambre | Orange | Rouge |
+| --- | ---: | ---: | ---: | ---: |
+| Contraste sur la page, en clair | 5,2 | 3,1 | 4,7 | 7,2 |
+| Contraste sur la page, en sombre | 9,2 | 13,6 | 8,3 | 5,4 |
+
+L'écart OKLab (× 100) entre deux états est d'au moins 10,9 en clair et 15,8 en sombre, et d'au moins 6,7 et 9,9 pour un lecteur daltonien (deutan, protan, tritan). L'ambre clair est donc une couleur de symbole, jamais de petit texte : `--warning-ink` (`#785600`) prend le relais.
+
+**Formes.** La forme double la couleur partout, légendes, barres et listes comprises : disque (en service), losange (incertain), triangle (panne probable), croix (en panne), anneau (annonce seule), point (inactif). Le tableau `lib/status.ts` relie une fois pour toutes un état, sa couleur et sa forme ; les composants et les cartes dessinent les mêmes tracés.
+
+**Volumes et scores.** Un volume ordinaire (relais par heure, paquets) est à l'encre (`--data`), un score est une gamme à part : vert pâle quand la zone est saine, puis des tons de terre de plus en plus foncés (de plus en plus clairs en sombre) à mesure qu'il baisse, pour qu'une zone dégradée ne se lise jamais comme une bonne nouvelle.
+
+**Couverture et liens.** La couverture n'est verte qu'à partir d'une chance sur deux ; de 20 à 50 % elle est au gris de l'encre secondaire, dessous elle n'est pas peinte (`lib/engines/atlas.js: coverageClasses`, lu par toutes les cartes et les légendes). Un pont ou un répéteur fragile fonctionne encore : il est tracé à l'encre, pas en rouge.
 
 Les filets colorés en bord de texte et les encadrés teintés n'existent pas : un avertissement est précédé du symbole de son état.
 
-Une seule famille, Archivo, est intégrée en base64 sous le nom « Chirp ». Sa largeur variable remplace une seconde police : élargie (125 %, graisse 800) pour le nom du lieu et la marque, semi-élargie (112 %, 700) pour les titres, normale pour la lecture. Les chiffres sont tabulaires. B612 Mono (« Chirp Key ») reste réservée aux clés publiques et aux empreintes ; une commande à recopier prend la police à chasse fixe du système, où le point se lit mieux ; une heure ou une mesure est en Archivo.
+### Typographie
+
+Une seule famille, Archivo, est servie par le site lui-même sous le nom « Chirp » : dans `vendor/` à côté du tableau de bord, en base64 dans les autres pages (`render.py: fonts_css`, `theme_css`). Sa largeur variable remplace une seconde police : élargie (125 %, graisse 800) pour le nom du lieu et la marque, semi-élargie (112 %, 700) pour les titres, normale pour la lecture. Les chiffres sont tabulaires. B612 Mono (« Chirp Key ») reste réservée aux clés publiques et aux empreintes ; une commande à recopier prend la police à chasse fixe du système, où le point se lit mieux ; une heure ou une mesure est en Archivo.
+
+### Structure de la page
 
 Un bandeau noir porte la marque, la recherche, la fraîcheur des données et les outils. À partir de 1 024 px, une colonne latérale liste les vues ; en Expert elle les range en quatre familles (Réseau, Trafic, Modèles, Données) et un repère jaune glisse jusqu'à la vue ouverte. « Incidents » est la deuxième entrée dans les deux modes : après « le réseau fonctionne-t-il ? » vient « qu'est-ce qui est tombé, et quand ? ». L'accueil pose un cartouche sur la carte (état, « À surveiller », actions) et une bande de chiffres à son pied.
 
@@ -59,19 +95,25 @@ Les rayons sont de 4 px partout et il n'y a pas d'ombre : les plaques tiennent p
 | Répertoire belge | Carte administrative et liste régionale synchronisées. Le tableau national est l’action principale. Français, néerlandais et anglais sont disponibles. |
 | API et MCP | Référence des routes avec paramètres dépliables. Connexion MCP accessible à côté de la référence sur grand écran et par lien direct sur téléphone. |
 
+### Navigation sur ordinateur et sur téléphone
+
 À partir de 1 024 px, les vues du tableau de bord se trouvent dans la colonne latérale. En dessous, une barre au pied de l’écran donne Accueil, Incidents, Carte, Répéteurs et « Plus » dans les deux modes ; « Plus » ouvre une feuille avec toutes les autres vues rangées par famille, le mode, le thème, la langue, les alertes et les liens. Aucune vue ne se cache au bout d’une bande qui défile. Le bandeau du téléphone ne garde que la marque, l’âge des données, la recherche et Merle. Sur l’accueil et Incidents, le début du panneau vient d’abord, puis la carte, la semaine et la suite du panneau. Les tableaux larges défilent dans leur propre cadre : la colonne du nom reste en place et le bord où il reste des colonnes s’estompe.
+
+### Accessibilité
 
 L’interface cible un contraste de texte d’au moins 4,5:1 et des cibles principales de 44 px sur téléphone. Le focus est visible au clavier. Les états vides et périmés gardent un libellé explicite. Le réglage de réduction des animations s’applique aux transitions. [Contraste WCAG 2.2](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html) · [Taille des cibles WCAG 2.2](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html)
 
-Le moteur Python remplit la page compilée (`meshinsight/web/app/index.html`) avec le rapport, les traductions et les polices. Les fonds de carte vectoriels MapLibre et les données du rapport constituent les visuels de production. Les langues utilisent les mêmes composants et jetons de couleur.
+### Ce que Python ajoute à la page
+
+Le moteur Python remplit la page compilée (`meshinsight/web/app/index.html`) avec le rapport, et écrit l’application, ses traductions et les polices dans `vendor/`, à côté d’elle. Les fonds de carte vectoriels MapLibre et les données du rapport constituent les visuels de production. Les langues utilisent les mêmes composants et jetons de couleur.
 
 ## Système de composants (React, 2.69)
 
-Le tableau de bord est une application React 19 compilée par Vite en une seule page. Les règles ci-dessus restent la référence ; voici où elles vivent dans `frontend/src/` :
+Le tableau de bord est une application React 19 compilée par Vite en une seule page. Les règles ci-dessus restent la référence ; voici où elles vivent dans `frontend/src/`. Une vue tient dans `views/<vue>/` et se compose de ces pièces.
 
 | Élément | Où | Règle |
 | --- | --- | --- |
-| Jetons | `design/tokens.css` | Les couleurs de `web/theme.css` exposées à Tailwind 4 (`@theme`). Aucune teinte hors du tableau ci-dessus ; six tailles de texte (libellé, corps, accroche, titre, affichage, lieu). |
+| Jetons | `design/tokens.css` | Les couleurs de `web/theme.css` exposées à Tailwind 4 (`@theme`). Aucune teinte hors du [tableau des couleurs](#couleurs) ; six tailles de texte (libellé, corps, accroche, titre, affichage, lieu), plus une de 11 px (`2xs`) pour les repères serrés. |
 | Composants de base | `design/ui/` | Primitives Radix (feuille, info-bulle, popover, accordéon, bascules) restylées : rayon 4 px, filet d'encre, pas d'ombre. |
 | États | `lib/status.ts`, `design/StatusMark.tsx` | Un état, une couleur, une forme ; `decorative` quand le mot est écrit à côté. `meshinsight/pages.py` (`STATES`, `SHAPES`) reprend couleurs et formes pour les pages à partager : un test les compare. |
 | Page | `design/ViewPage.tsx` | Titre élargi, chapeau d'une ou deux lignes, filet d'encre ; `Section` et sa note, `Kpis` pour une bande de chiffres. |
@@ -85,9 +127,9 @@ Le tableau de bord est une application React 19 compilée par Vite en une seule 
 | Scores | `design/Score.tsx`, `AreaMap.tsx` | Vert pour « sain » seulement, puis des tons de terre ; une zone sans score est hachurée, comme une zone qui a moins de 5 répéteurs suivis : peu de répéteurs n'est pas une panne. |
 | Chiffres | `design/Figure.tsx` | Chiffres tabulaires ; ils glissent vers la nouvelle valeur quand le direct apporte un rapport, jamais au premier affichage. |
 | Tableaux | `design/DataTable.tsx` | TanStack Table et Virtual : tri au clavier, en-tête collant, longues listes virtualisées dans leur propre cadre. |
-| Graphiques | `design/charts/` | visx, grille et axes des jetons ; la marge gauche suit la largeur des libellés et chaque graphique expose son tableau de valeurs. |
+| Graphiques | `design/charts/` | SVG écrit par nos composants (`Bars`, `Dots`, `LineChart`), grille et axes des jetons ; la marge gauche suit la largeur des libellés et chaque graphique expose son tableau de valeurs. |
 | Termes | `design/Term.tsx`, `Tip.tsx` | Le glossaire s'ouvre depuis le mot mesuré et annonce s'il est ouvert. |
-| Mouvement | `design/motion.ts` | Durées 120, 200 et 320 ms, ressorts amortis sans rebond. La feuille d'une vue glisse sur la carte qui reste en place ; la fiche d'un relais s'ouvre depuis sa ligne ; à côté de la carte, sur grand écran, elle laisse la carte utilisable. Avec la réduction des animations, tout est au repos. Une vue écrit `m.div`, jamais `motion.div` : `App.tsx` ne charge que les animations simples (`LazyMotion`, 17 Ko gzip de moins) ; `slideFrom` fait glisser un nom ou une marque d'un endroit à l'autre. |
+| Mouvement | `design/motion.ts` | `motion/react`, compilé avec l'application. Durées 120, 200 et 320 ms, ressorts amortis sans rebond. La feuille d'une vue glisse sur la carte qui reste en place ; la fiche d'un relais s'ouvre depuis sa ligne ; à côté de la carte, sur grand écran, elle laisse la carte utilisable. Avec la réduction des animations, tout est au repos. Une vue écrit `m.div`, jamais `motion.div` : `App.tsx` ne charge que les animations simples (`LazyMotion`, 17 Ko gzip de moins) ; `slideFrom` fait glisser un nom ou une marque d'un endroit à l'autre. |
 | Carte et 3D | `lib/engines/` | MapLibre (`atlas.js`), la troisième dimension (`depth.js` : sol, colonnes ou répéteurs, arcs, en WebGL 2, compilé à part dans `web/app/depth.js` et chargé quand la carte se soulève) et la minicarte, en JavaScript sans React, enveloppés par un composant ; ils s'arrêtent proprement quand la vue se ferme. |
 
 ### La carte
@@ -95,8 +137,6 @@ Le tableau de bord est une application React 19 compilée par Vite en une seule 
 La Belgique est la figure : elle se pose en plaque claire sur la page, sous son contour à l'encre. Les voisins passent sous un voile, les limites de provinces sont des filets fins, qui s'effacent de près quand le fond de carte trace les siennes. À l'échelle du pays, un répéteur en service est un petit point calme et ce qui est tombé se pose au-dessus, avec sa forme ; une panne de plus d'un jour, ou le silence d'un répéteur rarement entendu, est dessinée plus légère qu'une panne récente. Les symboles complets et les ondes n'arrivent qu'à partir du zoom 8,5. Le répéteur choisi se pose sur le jaune de la marque, ceux d'un incident sont cerclés d'encre, et le reste passe sous le voile. Un répéteur seul se cadre à l’échelle d’une province, avec ses voisins et leurs liaisons nets ; sans liaison connue, il n’y a pas de voile. Avec la couverture viennent les essais faits dans la rue : un petit carré d'encre, plein où au moins la moitié ont reçu une réponse, vide sinon ; sans carré, la couverture est seulement calculée. La légende nomme les symboles sans les compter : la carte montre tous les répéteurs, les pages comptent les répéteurs suivis. Sur téléphone, elle tient en une ligne au pied de la carte, deux avec la couverture.
 
 `useAtlas()?.atlas()` donne la même carte à toutes les vues : `at(codes)` redessine une heure passée, `highlight(pks)` cercle les répéteurs d'un incident, `cut(pk)` montre ce que la panne d'un répéteur isole, `filter`, `hover`, `focus`, `center` et `fit` font le reste. `null` rend la main, et changer de vue aussi : une autre vue repart du présent. Pendant une relecture, la légende et l'infobulle disent l'heure montrée. La carte ne se dessine que sous une vue déclarée « map » dans `surfaceOf` (`app/route.tsx`) ; une telle vue peut appeler l'atlas dès son montage.
-
-Une vue tient dans `views/<vue>/` et se compose de ces pièces ; une couleur, une ombre ou une durée qui n'existe pas dans les jetons n'a pas sa place dans une vue.
 
 ### Merle
 
@@ -176,7 +216,7 @@ Le néerlandais est celui de Belgique et dit « je » au lecteur ; seule la page
 
 ## Sol de la carte en 3D
 
-`web/vendor/belgium-ground-1.bin` (580 Ko) n’est téléchargé qu’à la première carte en 3D. Il vient de la grille paysage belge (voir le README, « Relief et bâti pour toute la Belgique ») et se refait avec `python3 scripts/build_ground.py belgium-landscape.json.gz` ; un nouveau sol prend un nouveau numéro. Les transitions des vues React passent par `motion/react`, compilé avec l’application.
+`web/vendor/belgium-ground-1.bin` (580 Ko) n’est téléchargé qu’à la première carte en 3D. Il vient de la [grille paysage belge](docs/terrain.md#relief-et-bâti-pour-toute-la-belgique) et se refait avec `python3 scripts/build_ground.py belgium-landscape.json.gz` ; un nouveau sol prend un nouveau numéro.
 
 ## Le décor vivant
 
@@ -216,4 +256,16 @@ Les maquettes générées servent de référence pour la composition et la hiér
 | Référence API | Les routes et le panneau MCP suivent les mêmes surfaces. |
 | Répertoire belge | Les libellés et les couleurs permettent de relier Bruxelles, la Flandre et la Wallonie à leurs entrées dans le répertoire. |
 
-Le contrôle couvre 1 440 px sur ordinateur et 390 × 844 px en émulation mobile (captures `docs/screenshots/react-*`). Il vérifie les vues Simple et Expert, les thèmes sombre et clair, les langues, l’absence de débordement horizontal et l’ouverture des fiches, de la recherche et des couches.
+Le contrôle couvre 1 440 px sur ordinateur et 390 × 844 px en émulation mobile (captures `docs/screenshots/react-*`). Il se refait après un changement visible et vérifie les vues Simple et Expert, les thèmes sombre et clair, les langues, l’absence de débordement horizontal et l’ouverture des fiches, de la recherche et des couches.
+
+## Étude de marché du 8 décembre 2026
+
+Comparaison qualitative des interfaces publiques consultées ce jour-là, à l’origine des choix ci-dessus. Le parcours de référence part d’un aperçu régional, passe par une zone ou un relais précis et se termine sur une mesure vérifiable. Les critères sont la hiérarchie carte/données, l’accès au détail, la lisibilité des couches et l’adaptation aux petits écrans.
+
+| Référence | Ce que l’interface permet de lire ou de faire | Application à BeMeshLink |
+| --- | --- | --- |
+| [MeshCore Node Map](https://map.meshcore.io/) | Recherche sur la carte, filtres par type de nœud et panneau de couverture lié à un point. | Conserver la carte dès l’accueil. Relier symbole, état et fiche du relais. Proposer le test de couverture dans la vue cartographique. |
+| [Windy](https://www.windy.com/articles/41954) | Les couches changent le phénomène représenté. La prévision ponctuelle s’ouvre depuis un lieu sur la carte. | Associer les couches aux légendes. Placer l’estimation de connexion à côté de la carte et directement sous celle-ci sur téléphone. |
+| [Grafana Geomap](https://grafana.com/docs/grafana/latest/visualizations/panels-visualizations/visualizations/geomap/) | Les couches servent des lectures différentes du même territoire. Le cadrage peut être lié aux données et les panneaux donnent accès aux détails. | Donner un cadrage régional réinitialisable, hiérarchiser les graphiques et répéter les mêmes conventions d’unités, de filtres et de sélection en mode Expert. |
+| [Flightradar24](https://www.flightradar24.com/) | Le produit ouvre sur le suivi cartographique. La recherche et les outils d’analyse restent accessibles depuis ce contexte. | Réserver la plus grande surface de l’accueil à la carte. Maintenir une recherche globale et ouvrir le détail par-dessus la vue en cours. |
+| [LightningMaps.org](https://www.lightningmaps.org/) | L’accès direct aux vues régionales et aux statistiques facilite la lecture d’un phénomène local. | Donner à chaque réseau une adresse durable et relier les tableaux de bord au répertoire belge. |

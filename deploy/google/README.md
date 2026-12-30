@@ -1,6 +1,8 @@
 # L'équipe IA dans Google Workspace
 
-L'équipe IA du support y lit vos notes et votre agenda, y tient un registre des demandes et y inscrit les rendez-vous que les visiteurs prennent avec vous. Ce qu'elle en fait, et ce que Google lui interdit : [docs/support.md](../../docs/support.md#google-workspace). La boîte mail se règle à part, dans le [guide maison](../home/README.md#la-boîte-chez-google-workspace).
+Ce guide s'adresse à la personne qui exploite le site et veut relier le support à son compte Google Workspace. C'est facultatif et éteint par défaut.
+
+L'équipe IA du support y lit vos notes et votre agenda, y tient un registre des demandes et y inscrit les rendez-vous que les visiteurs prennent avec vous. Ce qu'elle en fait, et ce que Google lui interdit : [docs/support.md](../../docs/support.md#google-workspace). La boîte mail se règle à part, dans le [guide du lanceur](../home/README.md#la-boîte-chez-google-workspace).
 
 `setup.py` se lance **sur votre ordinateur**, jamais sur le serveur. Il ouvre la page d'accord de Google, crée l'agenda, le dossier et la feuille, puis écrit `google.key`, le seul fichier que le serveur reçoit.
 
@@ -17,8 +19,12 @@ L'équipe IA du support y lit vos notes et votre agenda, y tient un registre des
    python3 deploy/google/setup.py --client ~/Téléchargements/client_secret_….json --key ~/cles/google.key
    ```
 
-   Choisissez dans le navigateur le compte de l'équipe, et cochez les cases. Les trois premières sont pour l'équipe : l'agenda qu'elle crée, vos heures occupées, les fichiers qu'elle crée. La quatrième, sur les événements des agendas dont vous êtes propriétaire, n'est utile qu'à votre [secrétariat](#votre-agenda-principal-pour-le-secrétariat) : sans lui, laissez-la vide. **C'est l'agenda principal de ce compte qui dit quand vous êtes occupé** : si vos rendez-vous personnels sont ailleurs, bloquez vos absences dans celui-ci et réglez-les sur « Occupé ». Google met un événement d'une journée entière sur « Disponible », et l'équipe proposerait alors ces heures. Le programme essaie ensuite chaque partie, dont un appel vidéo qu'il supprime, et finit par « Prêt ». Sinon, il dit ce qui manque : relancez la même commande, elle reprend où elle s'est arrêtée.
-5. **Le serveur.** Copiez `google.key` à côté de `mail.key`, dans `~/.local/share/brumesh-home`, et donnez-lui le même propriétaire ([sur le VPS](../vps/README.md#mot-de-passe-de-la-boîte-mail)). Dans la section `team` de `config.json`, avec vos heures :
+   Choisissez dans le navigateur le compte de l'équipe, et cochez les cases. Les trois premières sont pour l'équipe : l'agenda qu'elle crée, vos heures occupées, les fichiers qu'elle crée. La quatrième, sur les événements des agendas dont vous êtes propriétaire, n'est utile qu'à votre [secrétariat](#votre-agenda-principal-pour-le-secrétariat) : sans lui, laissez-la vide.
+
+   **C'est l'agenda principal de ce compte qui dit quand vous êtes occupé** : si vos rendez-vous personnels sont ailleurs, bloquez vos absences dans celui-ci et réglez-les sur « Occupé ». Google met un événement d'une journée entière sur « Disponible », et l'équipe proposerait alors ces heures.
+
+   Le programme essaie ensuite chaque partie, dont un appel vidéo qu'il supprime, et finit par « Prêt ». Sinon, il dit ce qui manque : relancez la même commande, elle reprend où elle s'est arrêtée.
+5. **Le serveur.** Copiez `google.key` à côté de `mail.key`, dans `~/.local/share/brumesh-home` sur le VPS, et donnez-lui le même propriétaire ([la commande](../vps/README.md#mot-de-passe-de-la-boîte-mail)). S'il y a une [seconde machine](../vps/README.md#deux-machines), copiez-l'y aussi. Dans la section `team` de `config.json`, avec vos heures :
 
    ```json
    "google": { "enabled": true, "hours": { "tue": "18:00-20:00", "sat": "10:00-12:00" }, "minutes": 30 }
@@ -47,7 +53,7 @@ Google appelle ce droit [`calendar.events.owned`](https://developers.google.com/
 ## Chaque jour
 
 - **Un document de notes de plus** : `python3 deploy/google/setup.py --key ~/cles/google.key --doc "Atelier de Gand"`. Un document créé à la main dans le dossier reste invisible pour l'équipe.
-- **Vérifier** : la même commande avec `--check`.
+- **Vérifier** : `python3 deploy/google/setup.py --key ~/cles/google.key --check`, sans `--doc`, qui créerait un document de plus.
 - Ne partagez ni l'agenda, ni le dossier avec qui ne doit pas parler au nom de l'équipe : ce qu'on y écrit, les agents le disent.
 
 ## Quand cela ne marche plus

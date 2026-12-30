@@ -1,14 +1,40 @@
-# BeMeshLink sur le serveur maison
+# BeMeshLink : lanceur, configuration et pages optionnelles
 
-> La production a déménagé le 25 décembre 2026 : lisez d’abord [deploy/vps/README.md](../vps/README.md). Ce guide reste la référence pour le lanceur, la configuration et les pages optionnelles. Ses parties « Stockage » et GPU décrivent l’ancienne production, gardée pour un retour arrière.
+Ce guide s’adresse à la personne qui exploite le site. Il décrit le conteneur de l’origine (`brumesh-origin`) : comment le construire, le démarrer, le configurer, le surveiller et ouvrir ses pages optionnelles.
 
-Le serveur maison exécute la collecte, l’analyse nationale et l’API. Le connecteur Cloudflare Tunnel rejoint Caddy sur `127.0.0.1:8780`. La carte nationale et les API sont servies sur `https://bemeshlink.app`. Les observateurs MeshCore peuvent utiliser `wss://mqtt.bemeshlink.app/mqtt` lorsque ce nom est publié par le tunnel.
+**Où tourne la production.** Depuis le 25 décembre 2026, sur un VPS : la machine, la base PlanetScale, les buckets R2, les sauvegardes et le passage à deux machines sont dans [deploy/vps/README.md](../vps/README.md). Le lanceur, `runtime.env` et `config.json` décrits ici sont les siens, dans `~/.local/share/brumesh-home`. Le nom « home » vient de l’ancien serveur et « brumesh » de l’ancien nom du projet : ils restent tels quels dans le code.
 
-PostgreSQL conserve les paquets, les historiques régionaux, les sessions de wardriving, les abonnements Web Push et les observations privées. Les rapports publiés et les données de démarrage sont dans le bucket privé `brumesh-arborisis-history` sous `home/`. PostgreSQL et le stockage S3 (Garage) tournent sur le même serveur (voir [Stockage](#stockage)). Le conteneur utilise des `tmpfs` pour les fichiers de travail et récupère les rapports depuis Garage au redémarrage. Le répertoire de configuration de l’hôte contient le code de lancement et les identifiants des services.
+| Partie | État |
+|---|---|
+| Lanceur, configuration, surveillance, pages optionnelles, support | actuel, utilisé par la production |
+| [Ancienne production : le serveur maison](#ancienne-production--le-serveur-maison) (PostgreSQL et Garage sur place, calcul sur la carte graphique) | gardé pour un retour arrière |
+
+Le serveur maison ne garde que le worker GPU ([deploy/vps/README.md](../vps/README.md#worker-gpu-à-la-maison)) et le [BBS](../bbs/README.md).
+
+## Sommaire
+
+- [Construire et démarrer](#construire-et-démarrer)
+- [Déploiement automatique](#déploiement-automatique)
+- [Fichiers de configuration](#fichiers-de-configuration)
+- [Variables d’environnement](#variables-denvironnement)
+- [Calcul : processeurs, workers et carte graphique](#calcul--processeurs-workers-et-carte-graphique)
+- [Surveillance des processus](#surveillance-des-processus)
+- [Vie privée et mentions légales](#vie-privée-et-mentions-légales)
+- [Fond de carte et cartes hors ligne du T-Deck](#fond-de-carte-et-cartes-hors-ligne-du-t-deck)
+- [Firmware du T-Deck](#firmware-du-t-deck)
+- [Publier le broker MQTT via Cloudflare Tunnel](#publier-le-broker-mqtt-via-cloudflare-tunnel)
+- [Être trouvé par les agents (DNS)](#être-trouvé-par-les-agents-dns)
+- [Ciel de la carte en 3D](#ciel-de-la-carte-en-3d)
+- [Page « Idées et bugs »](#page--idées-et-bugs-)
+- [Page « Partager une image »](#page--partager-une-image-)
+- [Page « Mon répéteur »](#page--mon-répéteur-) et [scans 3D](#scans-3d)
+- [Assistant](#assistant)
+- [Demandes des visiteurs](#demandes-des-visiteurs) : [équipe IA et boîte mail](#léquipe-ia-et-la-boîte-mail), [téléphone](#la-ligne-téléphonique), [Google Workspace](#google-workspace), [Telegram](#le-bot-telegram)
+- [Ancienne production : le serveur maison](#ancienne-production--le-serveur-maison)
 
 ## Construire et démarrer
 
-`deploy.yml` construit l’image et redémarre l’origine à chaque push sur `main` (voir [Déploiement automatique](#déploiement-automatique)). À la main, construisez l’image du commit à déployer sur le serveur maison, puis passez-la à `start.sh` par `BRUMESH_HOME_IMAGE` : `start.sh` refuse de démarrer sans elle.
+`deploy.yml` construit l’image et redémarre l’origine à chaque push sur `main` (voir [Déploiement automatique](#déploiement-automatique)). Pour le faire à la main sur le VPS, suivez [ses commandes](../vps/README.md#déployer) : la production tourne sans carte graphique (`GPU=0`). Sur une machine avec une carte NVIDIA :
 
 ```sh
 docker build --target home -t "bemeshlink-home:$(git rev-parse HEAD)" -f deploy/doks/Dockerfile .
@@ -16,49 +42,211 @@ docker rm -f brumesh-origin
 BRUMESH_HOME_IMAGE="bemeshlink-home:$(git rev-parse HEAD)" sh deploy/home/start.sh
 ```
 
-L’application Modal se déploie à la main, une par version (`<version>` : la version du paquet, points remplacés par des tirets) :
+`start.sh` refuse de démarrer sans `BRUMESH_HOME_IMAGE`. Le conteneur utilise le réseau de l’hôte. Caddy y écoute sur `127.0.0.1:8780`, et le tunnel Cloudflare sert `bemeshlink.app` depuis cette adresse.
+
+Rien d’important ne vit dans le conteneur : son système de fichiers est en lecture seule et ses fichiers de travail sont dans des `tmpfs`. PostgreSQL conserve les paquets, les historiques, les sessions de wardriving, les abonnements Web Push et les observations privées. Les rapports publiés et les données de démarrage sont dans le bucket privé que nomme `SPACES_BUCKET`, sous `home/`, et l’origine les reprend au redémarrage.
+
+### Répéter avant de mettre en production
+
+```sh
+BRUMESH_HOME_IMAGE=bemeshlink-home:<sha> sh deploy/home/start.sh rehearsal
+```
+
+La répétition vérifie l’origine avec la base de répétition. Elle ne lance ni la collecte, ni les tâches périodiques, ni le tunnel, ni l’équipe IA, et ne monte pas leurs clés. Elle porte le même nom de conteneur et le même port que la production : lancez-la sur une autre machine, ou production arrêtée. Arrêtez-la avant de configurer la base de production et de lancer `start.sh` sans argument.
+
+### Lire les journaux
+
+En production, les journaux de l’origine vont dans le journal de l’hôte (pilote `journald`) et survivent aux déploiements :
+
+```sh
+journalctl CONTAINER_TAG=brumesh-origin
+```
+
+Caddy n’écrit aucun journal d’accès et ses avertissements ne portent plus la requête du visiteur (adresse IP, URL, en-têtes) depuis la 2.72 ; les lignes d’avant restent jusqu’à l’expiration du journal, ou jusqu’à un `journalctl --vacuum-time` lancé à la main. En répétition, le conteneur tourne sans pilote de journaux.
+
+### Lancer un calcul national à la main
+
+```sh
+docker exec brumesh-origin python deploy/home/run.py national
+curl https://bemeshlink.app/healthz
+```
+
+La première commande calcule le rapport et le publie dans le bucket après réussite. La seconde contrôle le rapport national.
+
+## Déploiement automatique
+
+`.github/workflows/deploy.yml` se déclenche à chaque push sur `main` (et à la demande, via `workflow_dispatch`). Après la suite de tests, le job `deploy` s’exécute sur un runner GitHub auto-hébergé, installé sur la machine qui porte le site. La variable `ORIGINS` du dépôt nomme ces machines par l’étiquette de leur runner ; sans elle, c’est `bemeshlink-vps`. S’il y en a [deux](../vps/README.md#deux-machines), elles passent l’une après l’autre.
+
+Sur chaque machine, le job :
+
+1. construit l’image `home` étiquetée par le SHA, sans CuPy ;
+2. arrête `brumesh-origin` (60 secondes au plus) et le remplace avec `start.sh` ;
+3. attend, 4 minutes au plus, que l’origine dise dans son journal qu’elle porte le site ou qu’elle attend ;
+4. exécute `python3 deploy/doks/smoke.py --home`.
+
+Si une étape échoue, il remet l’image précédente en service, la contrôle à son tour et le workflow reste rouge : le nouveau commit reste à corriger. S’il réussit, il supprime les anciennes images `bemeshlink-home` et garde les trois plus récentes pour un retour arrière.
+
+À configurer : installer le runner sous l’utilisateur qui possède `~/.local/share/brumesh-home` et qui peut utiliser Docker, avec les libellés `self-hosted`, `linux` et celui de la machine, puis créer l’environnement GitHub `production`. Aucun secret GitHub n’est nécessaire, les identifiants restent dans `runtime.env`. Le déploiement ne lance pas `modal deploy` : les applications Modal restent [déployées à la main](#modal-en-option).
+
+## Fichiers de configuration
+
+Tout est dans `~/.local/share/brumesh-home` (ou le dossier que donne `BRUMESH_HOME_CONFIG`), un répertoire privé de l’hôte. Les fichiers montés dans le conteneur doivent pouvoir être lus par son UID 10001.
+
+| Fichier | Contenu | Sans lui |
+|---|---|---|
+| `runtime.env` | Les [variables d’environnement](#variables-denvironnement), dont les identifiants de la base et des buckets | le lanceur s’arrête |
+| `config.json` | Les réglages du site ; les clés possibles sont dans `config.example.json` | le lanceur s’arrête |
+| `pg-ca.crt` | Les autorités qui vérifient le certificat de la base | le lanceur s’arrête |
+| `broker/{acl,passwd}` | Les comptes et les droits de Mosquitto | le lanceur s’arrête (dossier `broker/`) |
+| `vapid/vapid.pem` | La clé privée des alertes Web Push | le lanceur s’arrête (dossier `vapid/`) |
+| `anthropic.key` | La clé de [Merle](#assistant) et de l’équipe IA | ni Merle, ni équipe |
+| `mail.key` | Le mot de passe de la [boîte mail](#léquipe-ia-et-la-boîte-mail) | boîte non relevée |
+| `phone.key` | La clé de la [ligne téléphonique](#la-ligne-téléphonique) | ligne fermée |
+| `google.key` | L’accès à [Google Workspace](#google-workspace) | notes et agenda éteints |
+| `telegram.key` | La clé du [bot Telegram](#le-bot-telegram) | bot éteint |
+| `tunnel.key` | Le jeton du tunnel, que le conteneur ouvre alors lui-même ([deux machines](../vps/README.md#deux-machines)) | un `cloudflared` à part, sur le réseau de l’hôte, tient le tunnel |
+| `basemap/` | Le [fond de carte](#fond-de-carte-et-cartes-hors-ligne-du-t-deck) | tuiles OpenStreetMap |
+| `firmware/` | Le [firmware du T-Deck](#firmware-du-t-deck) | `/firmware/` répond 404 |
+
+Les clés `mail`, `phone`, `google`, `telegram` et `tunnel` ne sont pas montées en répétition.
+
+**Après un changement :**
+
+- `config.json` : redémarrez l’origine avec `docker restart -t 60 brumesh-origin`.
+- `runtime.env`, une clé ou un dossier ajouté : recréez le conteneur, avec `start.sh` ou en relançant `deploy.yml`. Un `docker restart` ne relit pas `runtime.env` et n’ajoute aucun montage.
+- Avec [deux machines](../vps/README.md#installer-la-seconde), refaites aussi la copie vers la seconde.
+
+**Écrire une clé.** Chaque clé va dans un fichier à elle seule, que seul l’UID 10001 peut lire : un fichier illisible laisse sa fonction éteinte, avec une ligne « cannot be read » dans le journal. Sur le VPS, l’utilisateur `ops` passe par Docker pour donner le fichier : [la commande](../vps/README.md#mot-de-passe-de-la-boîte-mail). Sur une machine où vous avez `sudo` :
+
+```sh
+sudo chown 10001 anthropic.key && sudo chmod 400 anthropic.key
+```
+
+## Variables d’environnement
+
+### Dans `runtime.env`
+
+| Variable | Rôle |
+|---|---|
+| `MESHINSIGHT_POSTGRES_DSN` | Connexion à PostgreSQL. En production, TLS vérifié avec `pg-ca.crt` ([détails](../vps/README.md#base-de-données)) |
+| `SPACES_ENDPOINT`, `SPACES_BUCKET`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Bucket S3 des rapports et des données de démarrage |
+| `MESHINSIGHT_MQTT_USER`, `MESHINSIGHT_MQTT_PASSWORD` | Compte de lecture sur [notre broker](#publier-le-broker-mqtt-via-cloudflare-tunnel) |
+| `MESHINSIGHT_PRIVATE_MQTT_PASSWORD` | Compte de lecture des [observateurs privés](../../docs/observateurs-prives.md) |
+| `MESHINSIGHT_VAPID_PUBLIC`, `MESHINSIGHT_VAPID_PRIVATE`, `MESHINSIGHT_VAPID_SUBJECT` | Alertes Web Push ([valeurs](../../docs/tableau-de-bord.md#pwa-et-alertes)) |
+| `MESHINSIGHT_WARDRIVE_KEYS` | Clés de wardriving, `nom=clé` séparées par des virgules ([wardriving](../../docs/wardriving.md)) |
+| `MESHINSIGHT_MCP_TOKEN` | Jeton exigé par le serveur MCP ; sans lui, le serveur est ouvert ([API](../../docs/api.md)) |
+| `MESHINSIGHT_MCP_RATE_PER_MINUTE` | Appels MCP par minute et par visiteur, 180 par défaut |
+| `MESHINSIGHT_LIVE_MAX_STREAMS` | Flux en direct ouverts en même temps, 200 par défaut, dont 10 au plus par adresse |
+| `MESHINSIGHT_LIVE_POLL_SECONDS` | Intervalle de lecture du flux en direct, 1 seconde par défaut (de 0 à 60) |
+| `MESHINSIGHT_REGIONAL_HEALTH_MAX_AGE_SECONDS` | Âge du rapport au-delà duquel `/healthz` répond 503, 3 600 par défaut |
+| `BEMESH_COMPUTE_*`, `BEMESH_PUBLIC_WORKERS`, `BEMESH_WARDRIVE_RANKING`, `BEMESH_WARDRIVE_SCORE_SECRET` | Calcul communautaire et classements ([deploy/compute/README.md](../compute/README.md), modèle `coordinator.env.example`). `BEMESH_COMPUTE_ADMIN_SECRET` est aussi le mot de passe de `/admin` |
+| `BEMESH_FEEDBACK`, `BEMESH_FEEDBACK_ADMIN_TOKEN` | [Idées et bugs](#page--idées-et-bugs-) |
+| `BEMESH_IMAGES`, `BEMESH_IMAGES_S3_*` | [Partager une image](#page--partager-une-image-) |
+| `BEMESH_SCAN_S3_*` | [Scans 3D](#scans-3d) |
+| `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET` | [Modal](#modal-en-option), s’il sert |
+
+Une source MQTT de `config.json` nomme elle-même les variables de son compte (`username_env`, `password_env`) : ajoutez-les au même fichier.
+
+### Pour `start.sh`
+
+Elles se donnent sur la ligne de commande qui lance `start.sh`, pas dans `runtime.env`.
+
+| Variable | Rôle | Défaut |
+|---|---|---|
+| `BRUMESH_HOME_IMAGE` | Image à démarrer | aucun, obligatoire |
+| `BRUMESH_HOME_CONFIG` | Dossier de configuration | `~/.local/share/brumesh-home` |
+| `BRUMESH_HOME_WORKERS` | Processus et fils de calcul radio | tous les processeurs logiques |
+| `BRUMESH_HOME_GPU` | `0` : démarrer sans carte graphique (la production) | `1` |
+| `BRUMESH_HOME_PLANNER_REMOTE` | Où part le planificateur | `worker` |
+| `BRUMESH_HOME_STAGES_REMOTE` | Où partent trois étapes de l’analyse | `worker` |
+| `BRUMESH_HOME_MODAL_APP` | Nom de l’application Modal | à donner si Modal sert |
+
+### Quand l’API tourne sans `start.sh`
+
+`MESHINSIGHT_ANTHROPIC_KEY_FILE`, `MESHINSIGHT_MAIL_PASSWORD_FILE`, `MESHINSIGHT_PHONE_KEY_FILE`, `MESHINSIGHT_GOOGLE_KEY_FILE` et `MESHINSIGHT_TELEGRAM_KEY_FILE` donnent le chemin des clés que le conteneur lit dans `/etc/brumesh/`.
+
+## Calcul : processeurs, workers et carte graphique
+
+Le calcul national utilise les processeurs logiques de l’hôte et, s’il y en a un, le GPU NVIDIA via NVIDIA Container Toolkit. En production, l’hôte n’en a pas : `BRUMESH_HOME_GPU=0`, et la carte graphique est celle d’un worker.
+
+- **Le planificateur** part vers un worker GPU de confiance s’il y en a un (`worker`), pendant que le serveur calcule la carte de couverture. Il repart sur le serveur si aucun ne le prend. `BRUMESH_HOME_PLANNER_REMOTE=` force le calcul local.
+- **Trois étapes de l’analyse** (vérification des positions, modèle radio, vérification du wardriving) partent de même vers un worker de confiance d’au moins 5 120 Mio et 4 cœurs, sans carte graphique ([louer un VPS](../compute/README.md#louer-un-vps-pour-soulager-le-site)). `BRUMESH_HOME_STAGES_REMOTE=` les garde sur le serveur.
+
+Dans `report.json`, `meta.compute.stages` nomme celles faites ailleurs, `meta.compute.planner` indique le moteur distant, et les durées de `meta.timings` se recouvrent : leur somme dépasse `meta.compute_s`.
+
+### Modal, en option
+
+`BRUMESH_HOME_PLANNER_REMOTE=worker,modal` ajoute Modal entre le worker et le serveur. L’application Modal doit alors tourner la même version que le site, sinon elle refuse chaque tâche tout en étant facturée. Elle se déploie à la main, une par version (`<version>` : la version du paquet, points remplacés par des tirets) :
 
 ```sh
 BRUMESH_MODAL_APP=bemeshlink-analysis-<version> modal deploy deploy/digitalocean/modal_learned.py
 ```
 
-L’origine l’appelle sous le nom donné par `BRUMESH_HOME_MODAL_APP` dans l’environnement qui lance `start.sh`.
-
-Journaux de l’origine : en production, ils vont dans le journal de l’hôte (pilote `journald`) et survivent aux déploiements : `journalctl CONTAINER_TAG=brumesh-origin`. Caddy n’écrit aucun journal d’accès et ses avertissements ne portent plus la requête du visiteur (adresse IP, URL, en-têtes) depuis la 2.72 ; les lignes d’avant restent jusqu’à l’expiration du journal, ou jusqu’à un `journalctl --vacuum-time` lancé à la main. En répétition, le conteneur tourne sans pilote de journaux.
-
-Le lanceur lit `runtime.env`, `config.json`, `pg-ca.crt`, `broker/{acl,passwd}`, `vapid/vapid.pem` et, s’ils existent, `anthropic.key`, `mail.key`, `phone.key`, `telegram.key` et `tunnel.key` ([deux machines](../vps/README.md#deux-machines)) sous `~/.local/share/brumesh-home`. `runtime.env` contient les variables existantes d’API, de Mosquitto, de Spaces et de Modal, ainsi que `MESHINSIGHT_POSTGRES_DSN`. La base écoute sur `127.0.0.1:5432` : la chaîne utilise `sslmode=disable`. Les fichiers montés dans le conteneur doivent pouvoir être lus par son UID 10001, dans un répertoire privé de l’hôte.
-
-Le calcul national utilise les processeurs logiques de l’hôte et le GPU NVIDIA via NVIDIA Container Toolkit. `BRUMESH_HOME_WORKERS` fixe le nombre de processus et de fils de calcul radio. `BRUMESH_HOME_GPU=0` permet le démarrage sur un hôte sans GPU. Le planificateur part vers un worker GPU de confiance s’il y en a un (`worker`), pendant que le serveur calcule la carte de couverture. Il repart sur le serveur si aucun ne le prend. `BRUMESH_HOME_PLANNER_REMOTE=worker,modal` ajoute Modal entre les deux ; l’application Modal doit alors tourner la même version que le site, sinon elle refuse chaque tâche tout en étant facturée. `BRUMESH_HOME_PLANNER_REMOTE=` force le calcul local. Trois étapes de l’analyse (vérification des positions, modèle radio, vérification du wardriving) partent de même vers un worker de confiance d’au moins 5 120 Mio et 4 cœurs, sans carte graphique ([louer un VPS](../compute/README.md#louer-un-vps-pour-soulager-le-site)). `BRUMESH_HOME_STAGES_REMOTE=` les garde sur le serveur. `meta.compute.stages` nomme celles faites ailleurs, `meta.compute.planner` indique le moteur distant, et les durées de `meta.timings` se recouvrent : leur somme dépasse `meta.compute_s`.
-
-Démarrez `BRUMESH_HOME_IMAGE=bemeshlink-home:<sha> sh deploy/home/start.sh rehearsal` pour vérifier l’origine avec la base de répétition et sans lancer les tâches périodiques. Arrêtez cette instance avant de configurer la base de production et de lancer `BRUMESH_HOME_IMAGE=bemeshlink-home:<sha> sh deploy/home/start.sh`. Le connecteur `cloudflared` utilise le réseau hôte et son jeton de connecteur. La route web Cloudflare sert `bemeshlink.app` sur `http://127.0.0.1:8780`.
-
-Le fond de carte vectoriel du tableau de bord se construit avec `scripts/build_basemap.sh ~/.local/share/brumesh-home/basemap` (CLI `pmtiles` et `curl`, 100 à 200 Mo). `start.sh` monte ce répertoire en lecture seule sur `/srv/basemap`, que Caddy sert sous `/tiles/`. Il survit donc aux déploiements, contrairement au site qui vit dans un `tmpfs`. Redémarrez l’origine après la première construction pour créer le montage. Sans ce répertoire, la carte affiche les tuiles OpenStreetMap.
-
-Les cartes hors ligne du T-Deck (firmware BeMeshLink) se construisent ensuite avec `scripts/build_device_tiles.sh ~/.local/share/brumesh-home/basemap` (podman ou docker, `python3`). Le script lance tileserver-gl dans un conteneur, dessine les tuiles en style Chirp sombre et écrit des paquets de 4 × 4 tuiles QOI dans `basemap/device/`, avec `manifest.json` et une archive `.tar` par région (`scripts/device_tiles/regions.json`). Caddy les sert donc déjà sous `/tiles/device/`, sans nouvelle route. Une construction interrompue reprend où elle s’était arrêtée ; comptez 1 à 1,5 Go et une à deux heures sur 8 cœurs pour les quatre régions.
-
-## Firmware du T-Deck
-
-Les T-Deck BeMeshLink cherchent leurs mises à jour sur `https://bemeshlink.app/firmware/tdeck-plus/<canal>/manifest.json` (canaux `stable` et `beta`). Caddy sert ce chemin depuis `/srv/firmware` (`mesh.caddy`), que `start.sh` monte en lecture seule depuis `~/.local/share/brumesh-home/firmware`. Comme le fond de carte, ce dossier vit hors du site et survit aux déploiements. Sans lui, `/firmware/` répond 404 et les appareils affichent « Aucune version publiée ».
-
-- Créez le dossier une fois (`mkdir -p ~/.local/share/brumesh-home/firmware`), puis redémarrez l'origine pour créer le montage.
-- Publier une version : `tools/release/release.py` (dépôt `bemeshlink-tdeck`, voir `docs/RELEASES.md`) écrit `dist/firmware/tdeck-plus/<canal>/` avec l'image `bemeshlink-tdeck-plus-<version>.bin` et `manifest.json`. Copiez l'arborescence telle quelle, l'image avant le manifeste : `rsync -av dist/firmware/ ops@<serveur>:~/.local/share/brumesh-home/firmware/`. Aucun redémarrage n'est nécessaire.
-- Les images ne changent jamais (un nom par version, mises en cache un an) ; le manifeste est servi en `no-cache` pour que les appareils voient tout de suite une nouvelle version.
-- Retirer une version : remettez le manifeste précédent. Les appareils qui l'ont déjà installée la gardent (jamais de retour en arrière), les autres ne la voient plus.
-- Le serveur n'est pas une garantie d'intégrité : chaque appareil vérifie la signature Ed25519 du manifeste avec la clé publique compilée dans son firmware, puis le SHA-256 de l'image. Un manifeste ou une image modifiés sur le serveur sont refusés. La clé privée reste sur la machine qui signe les versions, jamais sur ce serveur.
-- L'installateur web `https://bemeshlink.app/flash.html` (`flash.nl.html` en néerlandais, `flash.en.html` en anglais) écrit sur un T-Deck branché en USB l'image d'usine du canal `stable` (champ `factory` du manifeste, `bemeshlink-tdeck-plus-<version>-factory.bin`, écrite par `release.py`) avec esptool-js (Web Serial : Chrome, Edge ou Opera sur ordinateur). Sans ce champ, la page affiche la version mais n'installe rien.
-- Gardez les anciennes images quelques semaines : un appareil qui a commencé un téléchargement doit pouvoir le terminer.
+L’origine l’appelle sous le nom donné par `BRUMESH_HOME_MODAL_APP` dans l’environnement qui lance `start.sh`. Donnez-le toujours : la valeur par défaut de `start.sh` nomme une version ancienne.
 
 ## Surveillance des processus
 
-`run.py` lance et surveille les processus de l’origine. L’arrêt de l’API, de Caddy ou de Mosquitto arrête le conteneur, que Docker redémarre. L’arrêt d’un collecteur (`live`, journal MQTT, observateurs privés) ne touche plus le site : il est relancé après 5 s, puis de plus en plus tard jusqu’à 5 minutes, avec une ligne dans le journal. Les observateurs privés ne démarrent que si `private_observers.enabled` vaut `true`. Chaque tâche périodique a une durée maximale (calcul national : 45 minutes) au-delà de laquelle elle est arrêtée avec tout ce qu’elle a lancé. `map-sync` tourne une fois par jour quand une source `meshcore_map` est activée.
+`run.py` lance et surveille les processus de l’origine.
 
-`/healthz` donne, à côté de `status`, l’âge de la dernière réception (`reception_age_seconds`) et `reception` (`ok` ou `stale`). `status` ne change pas quand les réceptions s’arrêtent : la surveillance (Zabbix) doit donc suivre `reception`. `/admin` affiche en plus l’âge de la liste des observateurs (`observers_age_seconds`), relue toutes les 10 minutes.
+| Processus | S’il s’arrête |
+|---|---|
+| API, Caddy, Mosquitto | le conteneur s’arrête, et Docker le redémarre |
+| Collecteurs (`live`, journal MQTT, observateurs privés), tunnel | le site continue ; relancé après 5 s, puis de plus en plus tard jusqu’à 5 minutes, avec une ligne dans le journal |
+
+Les observateurs privés ne démarrent que si `private_observers.enabled` vaut `true`.
+
+Chaque tâche périodique a une durée maximale, au-delà de laquelle elle est arrêtée avec tout ce qu’elle a lancé :
+
+| Tâche | Fréquence | Durée maximale | Condition |
+|---|---|---|---|
+| `national` : analyse et publication | 30 minutes | 45 minutes | toujours |
+| `compute` : entretien de la file de calcul | 15 minutes | 15 minutes | `BEMESH_COMPUTE_ENABLED=1` |
+| `map` : lecture de la carte MeshCore (`map-sync`) | un jour | 15 minutes | une source `meshcore_map` activée |
+| `scans` : modèles 3D des répéteurs | une minute | 100 minutes | [scans 3D](#scans-3d) ouverts |
+
+### Contrôler la santé du site
+
+`/healthz` donne trois états à suivre séparément :
+
+- `status` vaut `ok`, ou `stale` avec une réponse 503 quand le dernier rapport a plus d’une heure. Il ne change pas quand les réceptions s’arrêtent ;
+- `reception` vaut `ok`, ou `stale` après deux heures sans réception ; `reception_age_seconds` donne l’âge de la dernière. La surveillance (Zabbix) doit donc suivre `reception` aussi ;
+- `hidden_nodes` vaut `failed` quand les fichiers publiés peuvent encore nommer un nœud masqué.
+
+`/admin` affiche en plus l’âge de la liste des observateurs (`observers_age_seconds`), relue toutes les 10 minutes.
 
 ## Vie privée et mentions légales
 
-La page `https://bemeshlink.app/privacy` (`privacy.nl.html`, `privacy.en.html`) est l'adresse de politique de confidentialité donnée par l'application Android et sa fiche Google Play. Elle est réécrite à chaque analyse nationale et au redémarrage de l'origine. Ce que seul le propriétaire sait se remplit une fois dans la clé `legal` de `config.json` : `controller` (responsable du traitement), `email` (`mail@bemeshlink.app` en production), `address`, `company_number` (numéro d'entreprise BCE/KBO, qui sert aussi de numéro de TVA, s'il existe ; rien ne s'affiche s'il est vide), `log_retention` (durée de conservation du journal de l'hôte, par exemple `"30 jours"`) et `transfers` (garanties des transferts hors de l'UE : Cloudflare, Modal, Hugging Face, GitHub) ; ces deux textes libres acceptent aussi un objet par langue `{"fr": …, "nl": …, "en": …}`. Tant qu'une valeur manque, la page affiche un repère jaune « à compléter » au lieu d'inventer. La durée de conservation des réceptions vient de `retention_days` de la même configuration ; celles du contenu chiffré (`ciphertext_days`), des envois de wardriving (`wardrive.retention_days`), des empreintes d'adresses du tableau d'idées (`feedback.client_days`, `feedback.vote_days`), des calculateurs inactifs (`compute.retention_days`) et des observateurs privés (`private_observers.retention_days`) aussi. Toutes ces clés valent `null` par défaut : rien n'est effacé et la page le dit ; celle des annonces est le maximum de `retention_days` et de `Store.ADVERT_KEEP_DAYS` (60 jours). Point encore ouvert : l'application Android demande `/api/v1/nodes/<clé>` pour nommer un répéteur suivi dans une notification (la page le dit aussi) ; `alerts.json.names` porte désormais ces noms, il lui reste à les lire.
+La page `https://bemeshlink.app/privacy` (`privacy.nl.html`, `privacy.en.html`) est l’adresse de politique de confidentialité donnée par l’application Android et sa fiche Google Play. Elle est réécrite à chaque analyse nationale et au redémarrage de l’origine.
 
-`ciphertext_days` (30 par exemple) vide chaque heure le contenu chiffré des paquets plus anciens et la clé des radios qui se sont connectées à un nœud ; l'analyse n'en lit que l'empreinte, la longueur, l'itinéraire et le chemin, qui restent. Le premier passage avance de dix jours d'historique au plus par heure. PostgreSQL ne rend la place au disque qu'après un `VACUUM (FULL, ANALYZE) packets`, à lancer origine arrêtée. Les sauvegardes gardent l'ancien contenu jusqu'à leur propre expiration.
+Ce que seul le propriétaire sait se remplit une fois dans la clé `legal` de `config.json`. Tant qu’une valeur manque, la page affiche un repère jaune « à compléter » au lieu d’inventer.
+
+| Clé de `legal` | Contenu |
+|---|---|
+| `controller` | Responsable du traitement |
+| `email` | `support@bemeshlink.app` |
+| `address` | Adresse postale |
+| `company_number` | Numéro d’entreprise BCE/KBO, qui sert aussi de numéro de TVA, s’il existe ; rien ne s’affiche s’il est vide |
+| `log_retention` | Durée de conservation du journal de l’hôte, par exemple `"30 jours"` |
+| `transfers` | Garanties des transferts hors de l’UE : Cloudflare, Modal, Hugging Face, GitHub |
+
+`log_retention` et `transfers` acceptent aussi un objet par langue `{"fr": …, "nl": …, "en": …}`.
+
+### Durées de conservation
+
+La page lit les durées dans la même configuration. `null` veut dire que rien n’est effacé, et la page le dit.
+
+| Clé de `config.json` | Ce qu’elle efface | Sans réglage |
+|---|---|---|
+| `retention_days` | Les réceptions ; les annonces gardent le maximum de cette valeur et de `Store.ADVERT_KEEP_DAYS` (60 jours) | 7 jours ; la production a mis `null` |
+| `ciphertext_days` | Le contenu chiffré des paquets | `null` |
+| `wardrive.retention_days` | Les envois de wardriving | `null` |
+| `feedback.client_days`, `feedback.vote_days` | Les empreintes d’adresses du tableau d’idées | `null` |
+| `compute.retention_days` | Les calculateurs inactifs | `null`, 30 jours au moins |
+| `private_observers.retention_days` | Les observations privées | `null` |
+
+`ciphertext_days` (30 par exemple) vide chaque heure le contenu chiffré des paquets plus anciens et la clé des radios qui se sont connectées à un nœud ; l’analyse n’en lit que l’empreinte, la longueur, l’itinéraire et le chemin, qui restent. Le premier passage avance de dix jours d’historique au plus par heure. PostgreSQL ne rend la place au disque qu’après un `VACUUM (FULL, ANALYZE) packets`, à lancer origine arrêtée. Les sauvegardes gardent l’ancien contenu jusqu’à leur propre expiration.
+
+Point encore ouvert : l’application Android demande `/api/v1/nodes/<clé>` pour nommer un répéteur suivi dans une notification (la page le dit aussi) ; `alerts.json.names` porte désormais ces noms, il lui reste à les lire.
 
 ### Masquer, exporter ou effacer un nœud
 
@@ -85,40 +273,70 @@ Un nom ajouté à `channels.hidden_names` demande un redémarrage de l'origine.
 
 La clé `privacy` de `config.json` règle le tout : `self_service` (vrai par défaut ; faux retire la page, et le contrôle de `/noeud` dans `smoke.py` échoue alors), `erase_delay_days` (7) et `erase_queue` (**faux par défaut**). Tant que `erase_queue` est faux, une demande d'effacement masque le nœud tout de suite mais ne supprime rien : lancez vous-même `node erase … --yes` dans le mois que la page annonce. À `true`, chaque calcul national exécute les effacements dont le délai est passé.
 
-Après la restauration d'une sauvegarde, la base ignore les masquages plus récents qu'elle. Remettez-les avant de redémarrer l'origine, à partir de `blocked-nodes.txt` que `backup.sh` écrit à côté des dumps, puis effacez ce qui est revenu :
+#### Après la restauration d’une sauvegarde
+
+La base restaurée ignore les masquages plus récents qu’elle. Remettez-les **avant de redémarrer l’origine**, à partir de la liste que `backup.sh` écrit à côté de chaque dump (`postgres/blocked-nodes-AAAAMMJJ-HHMM.txt` dans le bucket de sauvegarde ; prenez la plus récente). Copiez-la d’abord sur le VPS, dans `~/.local/share/brumesh-home`, sous le nom `blocked-nodes.txt` : sans ce fichier, la commande affiche une erreur de `sed` et ne masque rien. Puis, sur le VPS :
 
 ```bash
+cd ~/.local/share/brumesh-home
+export PGDATABASE="$(sed -n 's/^MESHINSIGHT_POSTGRES_DSN=//p' runtime.env)"
 sed "s/.*/INSERT INTO mesh.blocked SELECT '&', extract(epoch from now()), 'owner', (SELECT adv_type FROM mesh.nodes WHERE pubkey='&') ON CONFLICT DO NOTHING;/" \
-    /srv/backup/postgres/blocked-nodes.txt | docker compose exec -T postgres psql -U postgres -d brumesh   # dossier du stockage
-docker exec -i brumesh-origin python -m meshinsight --config /etc/brumesh/config.json --db /srv/brumesh/data/mesh.db \
-    node erase --from /dev/stdin --state-db /srv/brumesh/regions/be/data/state.db --yes < blocked-nodes.txt   # origine redémarrée
+    blocked-nodes.txt | docker run -i --rm --network host -e PGDATABASE -v "$PWD/pg-ca.crt:/etc/brumesh/pg-ca.crt:ro" \
+    postgres:17 sh -c 'psql "$PGDATABASE" -v ON_ERROR_STOP=1'
 ```
 
-La seconde commande efface aussi les nœuds simplement masqués : retirez du fichier ceux dont l'historique doit rester.
+Redémarrez l’origine, puis effacez ce qui est revenu :
 
-## Ciel de la carte en 3D
+```bash
+docker exec -i brumesh-origin python -m meshinsight --config /etc/brumesh/config.json --db /srv/brumesh/data/mesh.db \
+    node erase --from /dev/stdin --state-db /srv/brumesh/regions/be/data/state.db --yes < blocked-nodes.txt
+```
 
-Ajoutez `"sky": { "enabled": true }` à `config.json`, puis redémarrez l'origine : elle ouvre `/api/v1/sky` et l'annonce à la carte. L'origine doit pouvoir joindre `api.open-meteo.com` et `api.adsb.lol` en HTTPS ; aucune clé n'est nécessaire. Les deux quotas comptent par adresse IP : 10 000 appels par jour pour Open-Meteo, partagés avec la prévision tropo (le ciel en prend 6 552 au plus : 3 744 pour le pays, 2 808 pour les endroits regardés de près), et 500 requêtes par jour pour adsb.lol, que l'origine étale d'elle-même jusqu'à la remise à zéro. Une panne d'un service laisse une ligne `[sky]` dans le journal, et la carte garde la dernière réponse tant qu'elle est récente.
+Cette commande efface aussi les nœuds simplement masqués : retirez du fichier ceux dont l’historique doit rester.
 
-Pour l'éteindre, remettez `false` et redémarrez l'origine.
+## Fond de carte et cartes hors ligne du T-Deck
 
-## Déploiement automatique
+### Construire le fond de carte
 
-`.github/workflows/deploy.yml` se déclenche à chaque push sur `main` (et à la demande, via `workflow_dispatch`). Après la suite de tests, le job `deploy` s’exécute sur un runner GitHub auto-hébergé installé sur le serveur maison avec le libellé `brumesh-home`. Il construit l’image `home` étiquetée par le SHA, remplace le conteneur `brumesh-origin` avec `start.sh` puis exécute `python3 deploy/doks/smoke.py --home`. Si ce contrôle échoue, il remet l’image précédente en service, la contrôle à son tour et le workflow reste rouge : le nouveau commit reste à corriger. S’il réussit, il supprime les anciennes images `bemeshlink-home` et garde les trois plus récentes pour un retour arrière.
+```sh
+scripts/build_basemap.sh ~/.local/share/brumesh-home/basemap
+```
 
-À configurer : installer le runner sous l’utilisateur qui possède `~/.local/share/brumesh-home` et qui peut utiliser Docker, avec les libellés `self-hosted`, `linux` et `brumesh-home`, puis créer l’environnement GitHub `production`. Aucun secret GitHub n’est nécessaire, les identifiants restent dans `runtime.env`. Le déploiement ne lance pas `modal deploy` : les applications Modal restent déployées à la main.
+Il faut la CLI `pmtiles` et `curl` ; le résultat pèse 100 à 200 Mo. `start.sh` monte ce répertoire en lecture seule sur `/srv/basemap`, que Caddy sert sous `/tiles/`. Il survit donc aux déploiements, contrairement au site qui vit dans un `tmpfs`. Recréez le conteneur avec `start.sh` après la première construction pour créer le montage. Sans ce répertoire, la carte affiche les tuiles OpenStreetMap.
+
+### Construire les cartes hors ligne du T-Deck
+
+Elles se construisent à partir du fond de carte, avec podman ou docker et `python3` :
+
+```sh
+scripts/build_device_tiles.sh ~/.local/share/brumesh-home/basemap
+```
+
+Le script lance tileserver-gl dans un conteneur, dessine les tuiles en style Chirp sombre et écrit des paquets de 4 × 4 tuiles QOI dans `basemap/device/`, avec `manifest.json` et une archive `.tar` par région (`scripts/device_tiles/regions.json`). Caddy les sert donc déjà sous `/tiles/device/`, sans nouvelle route. Une construction interrompue reprend où elle s’était arrêtée ; comptez 1 à 1,5 Go et une à deux heures sur 8 cœurs pour les quatre régions.
+
+## Firmware du T-Deck
+
+Les T-Deck BeMeshLink cherchent leurs mises à jour sur `https://bemeshlink.app/firmware/tdeck-plus/<canal>/manifest.json` (canaux `stable` et `beta`). Caddy sert ce chemin depuis `/srv/firmware` (`mesh.caddy`), que `start.sh` monte en lecture seule depuis `~/.local/share/brumesh-home/firmware`. Comme le fond de carte, ce dossier vit hors du site et survit aux déploiements. Sans lui, `/firmware/` répond 404 et les appareils affichent « Aucune version publiée ».
+
+- Créez le dossier une fois (`mkdir -p ~/.local/share/brumesh-home/firmware`), puis recréez le conteneur avec `start.sh` : un `docker restart` n'ajoute pas le montage.
+- Publier une version : `tools/release/release.py` (dépôt `bemeshlink-tdeck`, voir `docs/RELEASES.md`) écrit `dist/firmware/tdeck-plus/<canal>/` avec l'image `bemeshlink-tdeck-plus-<version>.bin` et `manifest.json`. Copiez l'arborescence telle quelle, l'image avant le manifeste : `rsync -av dist/firmware/ ops@<serveur>:~/.local/share/brumesh-home/firmware/`. Aucun redémarrage n'est nécessaire.
+- Les images ne changent jamais (un nom par version, mises en cache un an) ; le manifeste est servi en `no-cache` pour que les appareils voient tout de suite une nouvelle version.
+- Retirer une version : remettez le manifeste précédent. Les appareils qui l'ont déjà installée la gardent (jamais de retour en arrière), les autres ne la voient plus.
+- Le serveur n'est pas une garantie d'intégrité : chaque appareil vérifie la signature Ed25519 du manifeste avec la clé publique compilée dans son firmware, puis le SHA-256 de l'image. Un manifeste ou une image modifiés sur le serveur sont refusés. La clé privée reste sur la machine qui signe les versions, jamais sur ce serveur.
+- L'installateur web `https://bemeshlink.app/flash.html` (`flash.nl.html` en néerlandais, `flash.en.html` en anglais) écrit sur un T-Deck branché en USB l'image d'usine du canal `stable` (champ `factory` du manifeste, `bemeshlink-tdeck-plus-<version>-factory.bin`, écrite par `release.py`) avec esptool-js (Web Serial : Chrome, Edge ou Opera sur ordinateur). Sans ce champ, la page affiche la version mais n'installe rien.
+- Gardez les anciennes images quelques semaines : un appareil qui a commencé un téléchargement doit pouvoir le terminer.
 
 ## Publier le broker MQTT via Cloudflare Tunnel
 
-1. Dans le tunnel du serveur maison, ajoutez une **application publiée** `mqtt.bemeshlink.app` dans la zone `bemeshlink.app`, avec le chemin `^/mqtt$` et l’origine HTTP `http://127.0.0.1:8780`. L’en-tête HTTP Host peut être fixé à `bemeshlink.app` pour utiliser le point d’entrée MQTT de l’origine existante. La route crée l’alias DNS vers le tunnel. [Documentation Cloudflare](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/routing-to-tunnel/)
+1. Dans le tunnel de la production (`bemeshlink-vps`), ajoutez une **application publiée** `mqtt.bemeshlink.app` dans la zone `bemeshlink.app`, avec le chemin `^/mqtt$` et l’origine HTTP `http://127.0.0.1:8780`. L’en-tête HTTP Host peut être fixé à `bemeshlink.app` pour utiliser le point d’entrée MQTT de l’origine existante. La route crée l’alias DNS vers le tunnel. [Documentation Cloudflare](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/routing-to-tunnel/)
 2. Les clients utilisent MQTT sur WebSocket TLS, avec l’URL `wss://mqtt.bemeshlink.app/mqtt` (port 443). Caddy transmet ce chemin à Mosquitto sur `127.0.0.1:9001`. Les clients authentifiés déjà configurés sur `wss://bemeshlink.app/mqtt` peuvent continuer à l’utiliser.
 3. Dans les fichiers Mosquitto montés depuis `$BRUMESH_HOME_CONFIG/broker`, créez un compte de lecture pour le collecteur avec l’ACL `topic read meshcore/+/+/packets`. Donnez à chaque observateur public l’autorisation d’écrire sous son propre sujet `meshcore/<IATA>/<clé publique>/packets`. Le collecteur de paquets publics ne doit recevoir aucune autorisation de lecture sur `brumesh/private/#`.
-4. Renseignez `MESHINSIGHT_MQTT_USER` et `MESHINSIGHT_MQTT_PASSWORD` dans le fichier privé `runtime.env`, puis redémarrez l’origine avec la nouvelle image. Le journal en direct affiche les réceptions CoreScope ainsi qu’un jour de réceptions MQTT. Les analyses s’appuient sur le flux CoreScope, sauf si notre broker est activé comme source : dans `config.json`, passez à `true` le champ `enabled` de l’entrée `mqtt` `127.0.0.1:1883` de `config.example.json`. Les réceptions MQTT entrent alors dans la base avec celles de CoreScope, sans double compte, et le journal séparé ne démarre plus.
+4. Renseignez `MESHINSIGHT_MQTT_USER` et `MESHINSIGHT_MQTT_PASSWORD` dans le fichier privé `runtime.env`, puis recréez le conteneur avec `start.sh`. Le journal en direct affiche les réceptions CoreScope ainsi qu’un jour de réceptions MQTT. Les analyses s’appuient sur le flux CoreScope, sauf si notre broker est activé comme source : dans `config.json`, passez à `true` le champ `enabled` de l’entrée `mqtt` `127.0.0.1:1883` de `config.example.json`. Les réceptions MQTT entrent alors dans la base avec celles de CoreScope, sans double compte, et le journal séparé ne démarre plus.
 5. Contrôlez l’abonnement et la première réception depuis l’onglet **Paquets**. Une réception MQTT affiche la source **MQTT**. L’adresse `https://mqtt.bemeshlink.app/` répond 404 et `/mqtt` attend une mise à niveau WebSocket.
 
 ## Être trouvé par les agents (DNS)
 
-Le site publie seul ses catalogues pour agents ([README](../../README.md#être-trouvé-par-les-agents-ia)). DNS-AID, un brouillon de l’IETF, y ajoute une annonce dans le DNS. Dans la zone `bemeshlink.app` (Cloudflare → DNS → Enregistrements), créez ces cinq enregistrements, TTL 1 heure, une fois que `https://bemeshlink.app/.well-known/ai-catalog.json` répond :
+Le site publie seul ses catalogues pour agents ([docs/api.md](../../docs/api.md#être-trouvé-par-les-agents-ia)). DNS-AID, un brouillon de l’IETF, y ajoute une annonce dans le DNS. Dans la zone `bemeshlink.app` (Cloudflare → DNS → Enregistrements), créez ces cinq enregistrements, TTL 1 heure, une fois que `https://bemeshlink.app/.well-known/ai-catalog.json` répond :
 
 | Type | Nom | Priorité | Cible | Valeur |
 |---|---|---|---|---|
@@ -140,9 +358,19 @@ for name in bemeshlink.app _mcp._agents.bemeshlink.app _index._agents.bemeshlink
 done
 ```
 
+## Ciel de la carte en 3D
+
+Ajoutez `"sky": { "enabled": true }` à `config.json`, puis redémarrez l'origine : elle ouvre `/api/v1/sky` et l'annonce à la carte. L'origine doit pouvoir joindre `api.open-meteo.com` et `api.adsb.lol` en HTTPS ; aucune clé n'est nécessaire. Les deux quotas comptent par adresse IP : 10 000 appels par jour pour Open-Meteo, partagés avec la prévision tropo (le ciel en prend 6 552 au plus : 3 744 pour le pays, 2 808 pour les endroits regardés de près), et 500 requêtes par jour pour adsb.lol, que l'origine étale d'elle-même jusqu'à la remise à zéro. Une panne d'un service laisse une ligne `[sky]` dans le journal, et la carte garde la dernière réponse tant qu'elle est récente.
+
+Pour l'éteindre, remettez `false` et redémarrez l'origine.
+
 ## Page « Idées et bugs »
 
-Ajoutez `BEMESH_FEEDBACK=1` à `runtime.env`, puis redémarrez l’origine : l’API sert `/idees`, `/ideeen` et `/ideas`, le menu du tableau de bord y renvoie au rendu suivant, et le schéma PostgreSQL `feedback` est créé au démarrage (il entre dans le `pg_dump` nocturne). Le jeton du propriétaire est `BEMESH_FEEDBACK_ADMIN_TOKEN` (24 caractères au moins) ; à défaut, c’est `BEMESH_COMPUTE_ADMIN_SECRET`, le mot de passe de `/admin`. Sur la page, « Accès propriétaire » en bas de la liste demande ce jeton et ouvre la réponse officielle, le changement d’étape, le masquage et la suppression définitive. Pour retirer la page, remettez l’option à `0` : les tables restent en place.
+Désactivée par défaut. Ajoutez `BEMESH_FEEDBACK=1` à `runtime.env`, puis recréez le conteneur avec `start.sh`. L’API sert `/idees`, `/ideeen` et `/ideas`, le menu du tableau de bord y renvoie au rendu suivant, et le schéma PostgreSQL `feedback` est créé au démarrage (il entre dans le `pg_dump` nocturne).
+
+Le jeton du propriétaire est `BEMESH_FEEDBACK_ADMIN_TOKEN` (24 caractères au moins) ; à défaut, c’est `BEMESH_COMPUTE_ADMIN_SECRET`, le mot de passe de `/admin`. Sur la page, « Accès propriétaire » en bas de la liste demande ce jeton et ouvre la réponse officielle, le changement d’étape, le masquage et la suppression définitive.
+
+Pour retirer la page, remettez l’option à `0` : les tables restent en place.
 
 ## Page « Partager une image »
 
@@ -160,9 +388,13 @@ Désactivée par défaut. Elle demande un bucket à elle seule, privé, et un je
    BEMESH_IMAGES_S3_SECRET=<secret>
    ```
 
-4. Redémarrez l’origine. L’API sert `/partage`, `/delen`, `/share` et les liens `/i/…`, le schéma PostgreSQL `images` est créé, et le menu et la page vie privée suivent au rendu suivant. Le DNS et le tunnel ne changent pas.
+4. Recréez le conteneur avec `start.sh` : un `docker restart` ne relit pas `runtime.env`. L’API sert `/partage`, `/delen`, `/share` et les liens `/i/…`, le schéma PostgreSQL `images` est créé, et le menu et la page vie privée suivent au rendu suivant. Le DNS et le tunnel ne changent pas.
 
-Le jeton du propriétaire est celui du tableau d’idées. Un signalement masque l’image et ouvre une demande dans `/admin` avec son lien ; sur la page de l’image, « Accès propriétaire » permet de la voir, de la remettre ou de l’effacer. Dans un navigateur qui garde ce jeton, le bouton « Supprimer l’image maintenant » apparaît sur toutes les images. Tous les signalements arrivent dans une seule demande ouverte. N’ajoutez pas ce bucket à `backup.sh` : une copie survivrait à l’image. Pour retirer la page, remettez l’option à `0` ; les images présentes ne sont alors plus effacées à l’heure dite, seulement par la règle des 31 jours : videz le bucket. Limites : 6 envois par minute et 40 images à la fois par réseau, 5 Go en tout (`meshinsight/images.py`).
+Le jeton du propriétaire est celui du tableau d’idées. Un signalement masque l’image et ouvre une demande dans `/admin` avec son lien ; sur la page de l’image, « Accès propriétaire » permet de la voir, de la remettre ou de l’effacer. Dans un navigateur qui garde ce jeton, le bouton « Supprimer l’image maintenant » apparaît sur toutes les images. Tous les signalements arrivent dans une seule demande ouverte.
+
+Limites : 15 Mo par image, 6 envois par minute et 40 images à la fois par réseau, 5 Go en tout (`meshinsight/images.py`). N’ajoutez pas ce bucket à `backup.sh` : une copie survivrait à l’image.
+
+Pour retirer la page, remettez l’option à `0` ; les images présentes ne sont alors plus effacées à l’heure dite, seulement par la règle des 31 jours : videz le bucket.
 
 ## Page « Mon répéteur »
 
@@ -210,11 +442,22 @@ Avec le calcul communautaire (`BEMESH_COMPUTE_ENABLED=1`), les bénévoles calcu
 
 Le message d’un signalement porte une adresse signée, `/relais/<clé>?seen=…` : vous y voyez le modèle et la description masqués, dans l’état signalé. La réponse 409 donne celle de l’état actuel (`see`). Ne la partagez pas. La commande qui remet une description remet aussi son modèle ; pour effacer un modèle, `curl -X DELETE` sur `/api/v1/repeaters/<clé publique>/model`, avec la même clé d’éditeur.
 
-N’ajoutez pas ce bucket à `backup.sh` : une copie survivrait à la photo et au modèle effacés. Un modèle perdu se refait avec de nouvelles photos. Limites : 90 photos de 4 Mo par scan, 6 envois par jour et par répéteur, 6 Go en tout (`meshinsight/scans.py`). Pour arrêter, remettez `"scans": false`, puis videz le bucket et le dossier `compute/v1/private/` du bucket de calcul : plus rien ne les efface alors. Videz aussi les tables (`TRUNCATE repeaters.scans, repeaters.parts, repeaters.models, repeaters.trash`), sinon le site annoncerait des modèles disparus une fois les scans rallumés.
+Limites : de 24 à 90 photos de 4 Mo par scan, 6 envois par jour et par répéteur, 6 Go en tout (`meshinsight/scans.py`).
+
+N’ajoutez pas ce bucket à `backup.sh` : une copie survivrait à la photo et au modèle effacés. Un modèle perdu se refait avec de nouvelles photos.
+
+Pour arrêter, remettez `"scans": false`, puis videz le bucket et le dossier `compute/v1/private/` du bucket de calcul : plus rien ne les efface alors. Videz aussi les tables (`TRUNCATE repeaters.scans, repeaters.parts, repeaters.models, repeaters.trash`), sinon le site annoncerait des modèles disparus une fois les scans rallumés.
 
 ## Assistant
 
-Écrivez la clé Anthropic dans `~/.local/share/brumesh-home/anthropic.key` (`sudo chown 10001 anthropic.key && sudo chmod 400 anthropic.key` : le conteneur tourne sous l’UID 10001, et un fichier qu’il ne peut pas lire laisse Merle éteint avec une ligne « cannot be read » dans le journal), puis redémarrez l’origine : Merle est allumé par défaut et n’attend que ce fichier. Pour le refuser, `"assistant": {"enabled": false}` dans `config.json`. La recherche dans la documentation charge un modèle dans le processus de l’API : comptez environ 720 Mo de mémoire en plus (853 Mo au lieu de 129 pour ce processus, 4,1 Go au lieu de 3,2 en pointe pour le conteneur pendant un calcul national). Coûts, limites et arrêt : [docs/assistant.md](../../docs/assistant.md).
+Merle répond aux questions des visiteurs. Il est allumé par défaut et n’attend que sa clé :
+
+1. Écrivez la clé Anthropic dans `~/.local/share/brumesh-home/anthropic.key`, puis donnez le fichier à l’UID 10001 ([Écrire une clé](#fichiers-de-configuration)). Un fichier que le conteneur ne peut pas lire laisse Merle éteint avec une ligne « cannot be read » dans le journal.
+2. Recréez le conteneur avec `start.sh` ou `deploy.yml`.
+
+Pour le refuser : `"assistant": {"enabled": false}` dans `config.json`.
+
+La recherche dans la documentation charge un modèle dans le processus de l’API : comptez environ 720 Mo de mémoire en plus (853 Mo au lieu de 129 pour ce processus, 4,1 Go au lieu de 3,2 en pointe pour le conteneur pendant un calcul national). Coûts, limites et arrêt : [docs/assistant.md](../../docs/assistant.md).
 
 ## Demandes des visiteurs
 
@@ -231,10 +474,9 @@ Première mise en service de la boîte mail, dans cet ordre :
    ```bash
    cd ~/.local/share/brumesh-home
    (umask 077; read -rsp 'Mot de passe de la boîte mail : ' MAIL; printf '%s' "$MAIL" > mail.key)
-   sudo chown 10001 mail.key && sudo chmod 400 mail.key
    ```
 
-   Sur le VPS, la dernière ligne change : [deploy/vps/README.md](../vps/README.md#mot-de-passe-de-la-boîte-mail).
+   Donnez ensuite le fichier au conteneur : [la commande du VPS](../vps/README.md#mot-de-passe-de-la-boîte-mail), ou `sudo chown 10001 mail.key && sudo chmod 400 mail.key` là où vous avez `sudo`.
 2. L’adresse, dans `config.json`. Les limites de dépense se changent au même endroit :
 
    ```json
@@ -337,10 +579,9 @@ Mise en service, **une fois la version 2.92 déployée et saine** : une image pl
    cd ~/.local/share/brumesh-home
    rm -f telegram.key
    (umask 077; read -rsp 'Clé du bot : ' BOT; printf '%s' "$BOT" > telegram.key)
-   sudo chown 10001 telegram.key && sudo chmod 400 telegram.key
    ```
 
-   Sur le VPS, la dernière ligne change : [deploy/vps/README.md](../vps/README.md#mot-de-passe-de-la-boîte-mail).
+   Donnez ensuite le fichier au conteneur : [la commande du VPS](../vps/README.md#mot-de-passe-de-la-boîte-mail) avec `telegram.key`, ou `sudo chown 10001 telegram.key && sudo chmod 400 telegram.key` là où vous avez `sudo`.
 3. Le réglage, dans `config.json`. La page Vie privée nomme Telegram dès l’analyse suivante :
 
    ```json
@@ -385,13 +626,25 @@ Quand Telegram demande seulement d’aller moins vite, le bot attend le temps de
 
 `read` est ce que le bot reçoit de vous, `write` ce qu’il vous écrit. `/admin` montre la même panne. Le journal ne cite jamais ni la clé, ni une demande.
 
-## Stockage
+## Ancienne production : le serveur maison
+
+Jusqu’au 25 décembre 2026, un serveur à la maison portait tout : la collecte, l’analyse nationale sur sa carte graphique, l’API, PostgreSQL et un stockage S3 (Garage). Cette partie décrit cet état, gardé pour un retour arrière. Elle ne s’applique pas au VPS.
+
+- Il démarrait avec `start.sh` et sa valeur par défaut `BRUMESH_HOME_GPU=1`, donc avec NVIDIA Container Toolkit.
+- Les rapports étaient dans le bucket `brumesh-arborisis-history`, sur Garage. L’origine s’y rechargeait à chaque démarrage, et y publiait chaque calcul national réussi.
+
+### Stockage
 
 `deploy/home/storage/compose.yml` démarre PostgreSQL 17 et Garage, un stockage compatible S3, sous `~/.local/share/bemeshlink-storage` avec `pg.env`, `garage.toml` (modèle `garage.toml.example`) et une clé Garage par usage (`key-*.txt`, mode 0600). Les données sont sur `/srv/bemeshlink`, un miroir RAID 1 de deux SSD (`/dev/md/bemeshlink`, `LABEL=bemeshlink`). Les deux services n’écoutent que sur `127.0.0.1`.
 
 - `runtime.env` : `MESHINSIGHT_POSTGRES_DSN=postgresql://brumesh_runtime:…@127.0.0.1:5432/brumesh?sslmode=disable` et `SPACES_ENDPOINT=http://127.0.0.1:3900`. Le rôle `brumesh_runtime` possède toutes les tables : il n’existe plus de compte d’administration séparé pour les migrations.
 - Le tunnel publie Garage sur `https://s3.bemeshlink.app` (route `http://127.0.0.1:3900`, `disableChunkedEncoding`). Les workers y lisent et y écrivent les tuiles par URL présignées. Une règle de configuration Cloudflare désactive le contrôle d’intégrité du navigateur sur ce nom, car les clients S3 n’envoient pas d’agent utilisateur de navigateur. Le compute utilise `BEMESH_COMPUTE_S3_ENDPOINT=https://s3.bemeshlink.app`, `BEMESH_COMPUTE_S3_REGION=us-east-1` et `BEMESH_COMPUTE_S3_ADDRESSING=path`.
 - `backup.sh`, installé en `/usr/local/sbin/bemeshlink-backup` avec `bemeshlink-backup.timer` (03:30), écrit un `pg_dump` vérifié et un miroir fichier des deux buckets sur `/srv/backup` (disque dédié, 14 jours), puis les copie sur le partage NFS `BeMeshLink` du NAS monté sur `/srv/nas` (60 jours). `last-success` contient l’heure de la dernière sauvegarde réussie, suivie par Zabbix.
-- Restaurer : `pg_restore -U postgres -d brumesh --clean --if-exists --no-owner --role=brumesh_runtime /srv/backup/postgres/brumesh-AAAAMMJJ.dump`, puis `rclone sync` du dossier de bucket vers Garage. Remettez ensuite la liste des nœuds masqués (`/srv/backup/postgres/blocked-nodes.txt`, voir « Masquer, exporter ou effacer un nœud »).
+- Restaurer : `pg_restore -U postgres -d brumesh --clean --if-exists --no-owner --role=brumesh_runtime /srv/backup/postgres/brumesh-AAAAMMJJ.dump`, puis `rclone sync` du dossier de bucket vers Garage. Remettez ensuite la liste des nœuds masqués, avant de redémarrer l’origine, depuis le dossier du stockage :
 
-Les sites se rechargent depuis Garage à chaque démarrage. Sur l’hôte, `docker exec brumesh-origin python deploy/home/run.py national` lance un calcul national et publie le résultat dans Garage après réussite. `curl https://bemeshlink.app/healthz` contrôle le rapport national.
+  ```bash
+  sed "s/.*/INSERT INTO mesh.blocked SELECT '&', extract(epoch from now()), 'owner', (SELECT adv_type FROM mesh.nodes WHERE pubkey='&') ON CONFLICT DO NOTHING;/" \
+      /srv/backup/postgres/blocked-nodes.txt | docker compose exec -T postgres psql -U postgres -d brumesh
+  ```
+
+  Puis effacez ce qui est revenu, comme [plus haut](#après-la-restauration-dune-sauvegarde).

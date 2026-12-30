@@ -1,4 +1,4 @@
-"""Run the BruMesh origin on a compute host with RAM-backed runtime files, on one machine at a time (lease.py)."""
+"""Run the BeMeshLink origin on a compute host with RAM-backed runtime files, on one machine at a time (lease.py)."""
 from __future__ import annotations
 
 import os

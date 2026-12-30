@@ -1,6 +1,8 @@
-# BruMesh Insight sur DigitalOcean
+# BeMeshLink sur DigitalOcean (historique)
 
-> Historique : la production n’utilise plus DigitalOcean depuis la 2.56.1 ; elle tourne sur le serveur maison, voir [deploy/home/README.md](../home/README.md). Le Droplet, Terraform et les unités systemd décrits ici ne servent plus. Restent utilisés : `mesh.caddy`, `regions.py`, `spaces.py` et `check.py` (copiés dans l’image de l’origine), et l’application Modal `modal_learned.py`.
+> Historique : la production n’utilise plus DigitalOcean depuis la 2.56.1 ; elle est passée sur un serveur à la maison, puis sur un VPS le 25 décembre 2026. Voir [deploy/vps/README.md](../vps/README.md) pour la production et [deploy/home/README.md](../home/README.md) pour le lanceur. Le Droplet, Terraform et les unités systemd décrits ici ne servent plus. Restent utilisés : `mesh.caddy`, `regions.py`, `spaces.py` et `check.py` (copiés dans l’image de l’origine), et l’application Modal `modal_learned.py`.
+
+Ce qui suit décrit l’ancienne installation : « la maison » et « la production » y désignent celles de l’époque.
 
 La migration de l’origine maison vers DOKS et sa procédure de bascule sont décrites dans le [guide Kubernetes](../doks/README.md).
 
@@ -80,11 +82,11 @@ Mise en service, dans cet ordre, depuis l’archive décompressée de chaque cô
 4. Installation : `BRUMESH_ROLE=home sh deploy/digitalocean/install.sh`. Les données vont sur le disque local, dans `/srv/brumesh`.
 5. Données : arrêtez les minuteries `brumesh-collect`, `brumesh-regions` et `brumesh-archive` du Droplet, attendez la fin des services en cours, puis copiez `/srv/brumesh/data` et `/srv/brumesh/regions` vers la maison par le tunnel, propriétaire `brumesh:caddy`.
 6. Démarrage maison : activez `brumesh-collect.timer`, `brumesh-archive.timer` et `brumesh-check.timer`, lancez une collecte et vérifiez `curl -H 'Host: brumesh.bemeshlink.app' http://10.77.0.2/healthz` depuis le Droplet.
-7. Bascule : `sh deploy/digitalocean/relay.sh cutover` sur le Droplet vérifie que la maison répond, arrête les services BruMesh du Droplet et installe le relais.
+7. Bascule : `sh deploy/digitalocean/relay.sh cutover` sur le Droplet vérifie que la maison répond, arrête les services `brumesh-*` du Droplet et installe le relais.
 
 Avec une carte NVIDIA (pilote installé, `nvidia-smi -L` répond), `install.sh` en rôle `home` crée `/opt/brumesh/gpu-venv` (NumPy, SciPy, CuPy, XGBoost, environ 1,5 Go au premier passage) et fait pointer `/opt/brumesh/python3` dessus. La collecte et les instances régionales tournent sur ce lien ; ailleurs il pointe vers `/usr/bin/python3`. CuPy garde ses noyaux compilés dans `/srv/brumesh/data/cupy-cache`. Le bloc `meta.compute` de `report.json` indique le moteur utilisé (`gpu`, `cpu` ou `python`) et la carte graphique.
 
-Pour entraîner la couche apprise sur [Modal](https://modal.com) plutôt que sur le serveur (voir le README, « Entraînement déporté sur Modal ») :
+Pour entraîner la couche apprise sur [Modal](https://modal.com) plutôt que sur le serveur (voir [Calcul : plusieurs cœurs, GPU et machines distantes](../../docs/performances.md)) :
 
 1. Créez un jeton Modal, de préférence celui d'un utilisateur de service, et écrivez-le dans `/etc/brumesh/modal.env` (root, 0600 : systemd le lit avant de changer d'utilisateur), sous la forme `MODAL_TOKEN_ID=…` puis `MODAL_TOKEN_SECRET=…`.
 2. Réinstallez la version. Quand ce fichier existe, `install.sh` installe `modal` dans `/opt/brumesh/gpu-venv` et déploie `deploy/digitalocean/modal_learned.py` (application `brumesh-learned`, 8 cœurs) avec le code de la version : la fonction refuse les travaux d'une autre version. Un déploiement raté renvoie seulement l'entraînement sur le serveur.
@@ -138,7 +140,7 @@ Le service `brumesh-api.service` écoute sur `127.0.0.1:8081`. Caddy publie les
 routes `/api/v1/`, la documentation `/api.html` et `/api.en.html`, la
 spécification `/openapi.json` et les fichiers de la PWA. Pour activer Web Push, installez
 `pywebpush` dans l’interpréteur du service et configurez
-`/etc/brumesh/push.env` avec les variables VAPID du README principal et
+`/etc/brumesh/push.env` avec les variables VAPID de [PWA et alertes](../../docs/tableau-de-bord.md#pwa-et-alertes) et
 `BRUMESH_PUSH_ARGS=--push-origin https://brumesh.bemeshlink.app`. Le service lit
 les rapports publiés et conserve les abonnements dans `/srv/brumesh/data/push.db`.
 

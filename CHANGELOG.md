@@ -1,6 +1,6 @@
 # Journal des modifications
 
-Les changements notables de `meshinsight` sont consignés ici, du plus récent au plus ancien. Le format s'inspire de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros de version sont expliqués dans [CONTRIBUTING.md](CONTRIBUTING.md#versions).
+Les changements notables de BeMeshLink (paquet Python `meshinsight`) sont consignés ici, du plus récent au plus ancien. Le format s'inspire de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les numéros de version sont expliqués dans [CONTRIBUTING.md](CONTRIBUTING.md#versions).
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 

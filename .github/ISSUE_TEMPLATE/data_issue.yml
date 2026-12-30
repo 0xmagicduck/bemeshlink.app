@@ -30,6 +30,7 @@ body:
         - Signal, portée ou marge radio
         - Couverture (« Puis-je me connecter ici ? »)
         - Horloge
+        - Panne ou cause d'une panne (vue Incidents)
         - Planificateur ou préfixes
         - Score ou pilier
         - Autre
@@ -55,6 +56,4 @@ body:
       label: Instance
       options:
         - bemeshlink.app (production)
-        - Instance régionale belge
-        - GitHub Pages
-        - Instance locale
+        - Installation locale ou autre instance

@@ -36,7 +36,7 @@ ADD --checksum=sha256:76ab71c2558d9cc77f53b63724edcd2bf7a42da8eeda48abc41b3332d4
 FROM base AS code
 WORKDIR /app
 COPY pyproject.toml README.md CHANGELOG.md LICENSE ./
-COPY docs/modele-production.md docs/home-assistant.md ./docs/
+COPY docs/*.md ./docs/
 COPY meshinsight ./meshinsight
 COPY deploy/digitalocean/regions.py deploy/digitalocean/spaces.py deploy/digitalocean/check.py deploy/digitalocean/mesh.caddy ./deploy/digitalocean/
 COPY deploy/doks/runtime.py ./deploy/doks/runtime.py

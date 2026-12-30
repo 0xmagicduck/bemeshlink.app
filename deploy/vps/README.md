@@ -1,6 +1,8 @@
 # BeMeshLink sur le VPS
 
-Depuis le 25 décembre 2026, la production tourne sur un VPS Contabo (8 cœurs, 23 Go, sans GPU). Le conteneur, `start.sh`, `run.py`, la configuration et les pages optionnelles sont ceux du [guide du serveur maison](../home/README.md), dans le même dossier `~/.local/share/brumesh-home` de l'utilisateur `ops`. Ce guide ne dit que ce qui change.
+Ce guide décrit la machine de production de [bemeshlink.app](https://bemeshlink.app) et tout ce qui l'entoure : base de données, déploiement, seconde machine de secours, worker GPU et sauvegardes. Il s'adresse à la personne qui exploite le site.
+
+Depuis le 25 décembre 2026, la production tourne sur un VPS Contabo (8 cœurs, 23 Go, sans GPU). Le conteneur, `start.sh`, `run.py`, les fichiers de configuration, la surveillance et les pages optionnelles sont décrits dans le [guide du lanceur](../home/README.md). Tout est dans le dossier `~/.local/share/brumesh-home` de l'utilisateur `ops`.
 
 | Élément | Où |
 |---|---|
@@ -8,8 +10,8 @@ Depuis le 25 décembre 2026, la production tourne sur un VPS Contabo (8 cœurs, 
 | Base de données | PlanetScale PostgreSQL 17, PS-80 simple, AWS Francfort, base `bemeshlink`, facturée par Cloudflare |
 | Rapports, tuiles de calcul, sauvegardes | R2, juridiction UE : `bemeshlink-history`, `bemeshlink-compute`, `bemeshlink-backup` ; `bemeshlink-images` pour les images partagées et `bemeshlink-repeaters` pour les scans 3D des répéteurs, chacun avec son propre jeton et hors des sauvegardes |
 | Entrée publique | tunnel Cloudflare `bemeshlink-vps` (conteneur `bemeshlink-cloudflared`, ou l’origine elle-même avec [deux machines](#deux-machines)), aucun port ouvert sauf SSH |
-| Calcul GPU | worker de confiance sur le serveur maison (RTX 2070 SUPER) |
-| BBS | reste sur le serveur maison (radio USB), par le tunnel `brumesh-home` |
+| Calcul GPU | [worker de confiance](#worker-gpu-à-la-maison) sur le serveur maison (RTX 2070 SUPER) |
+| BBS | reste sur le serveur maison (radio USB), par le tunnel `brumesh-home` ([guide](../bbs/README.md)) |
 
 ## Base de données
 
@@ -21,7 +23,9 @@ Depuis le 25 décembre 2026, la production tourne sur un VPS Contabo (8 cœurs, 
 
 ## Déployer
 
-`.github/workflows/deploy.yml` s'exécute sur le runner `bemeshlink-vps`. Il construit l'image sans CuPy (`--build-arg GPU=0`) et la démarre avec `BRUMESH_HOME_GPU=0`. À la main :
+Chaque push sur `main` déploie : `.github/workflows/deploy.yml` s'exécute sur le runner `bemeshlink-vps`, construit l'image sans CuPy (`--build-arg GPU=0`) et la démarre avec `BRUMESH_HOME_GPU=0`. Ses étapes, le retour arrière automatique et la mise en place du runner sont dans [Déploiement automatique](../home/README.md#déploiement-automatique).
+
+À la main, en `ops`, à la racine d'une copie du dépôt :
 
 ```sh
 docker build --build-arg GPU=0 --target home -t "bemeshlink-home:$(git rev-parse HEAD)" -f deploy/doks/Dockerfile .
@@ -29,6 +33,8 @@ docker stop -t 60 brumesh-origin; docker rm -f brumesh-origin
 BRUMESH_HOME_GPU=0 BRUMESH_HOME_IMAGE="bemeshlink-home:$(git rev-parse HEAD)" sh deploy/home/start.sh
 python3 deploy/doks/smoke.py --home
 ```
+
+Pour revenir à la version précédente, passez à `start.sh` une des trois dernières images, gardées par le déploiement (`docker images bemeshlink-home`), après les mêmes `docker stop` et `docker rm`.
 
 ## Deux machines
 
@@ -126,14 +132,21 @@ Puis marquez-le de confiance dans `/admin`. Sans `BEMESH_WORKER_MEMORY_MB`, il p
 
 ## Mot de passe de la boîte mail
 
-L’équipe IA et sa mise en service sont décrites dans le [guide maison](../home/README.md#léquipe-ia-et-la-boîte-mail), et le mot de passe à prendre chez Google [au même endroit](../home/README.md#la-boîte-chez-google-workspace). Seul change le propriétaire de `mail.key` : `ops` n’a pas `sudo` sans mot de passe, mais il a Docker. Origine en marche, dans `~/.local/share/brumesh-home` :
+L’équipe IA et sa mise en service sont décrites dans le [guide du lanceur](../home/README.md#léquipe-ia-et-la-boîte-mail), et le mot de passe à prendre chez Google [au même endroit](../home/README.md#la-boîte-chez-google-workspace). Cette section dit comment donner le fichier `mail.key` au conteneur, qui tourne sous l’UID 10001 : `ops` n’a pas `sudo` sans mot de passe, mais il a Docker. Origine en marche, dans `~/.local/share/brumesh-home` :
 
 ```sh
 docker run --rm --network none --user 0 -v "$PWD/mail.key:/k" --entrypoint sh \
     "$(docker inspect -f '{{.Image}}' brumesh-origin)" -c 'chown 10001:10001 /k && chmod 400 /k'
 ```
 
-`ops` ne peut alors plus lire ni modifier le fichier, seulement le supprimer pour en écrire un autre. Faites de même pour `phone.key`, la clé de la [ligne téléphonique](../home/README.md#la-ligne-téléphonique), en remplaçant `mail.key` par `phone.key`, pour `google.key`, l’accès à [Google Workspace](../google/README.md), et pour `telegram.key`, la clé du [bot Telegram](../home/README.md#le-bot-telegram).
+`ops` ne peut alors plus lire ni modifier le fichier, seulement le supprimer pour en écrire un autre.
+
+Faites de même pour les autres clés, en remplaçant `mail.key` dans la commande :
+
+- `anthropic.key`, la clé de [Merle et de l’équipe IA](../home/README.md#assistant) ;
+- `phone.key`, la clé de la [ligne téléphonique](../home/README.md#la-ligne-téléphonique) ;
+- `google.key`, l’accès à [Google Workspace](../google/README.md) ;
+- `telegram.key`, la clé du [bot Telegram](../home/README.md#le-bot-telegram).
 
 ## Worker GPU à la maison
 
@@ -142,9 +155,13 @@ curl -fsSL https://bemeshlink.app/worker-install | BEMESH_WORKER_RESOURCE=gpu \
     BEMESH_WORKER_GPU_CPUS=10 BEMESH_WORKER_GPU_MEMORY_MB=12288 sh
 ```
 
-Marquez-le ensuite « de confiance » dans `/admin`. Il prend le planificateur, l'apprentissage et la carte de couverture. L'apprentissage demande 4096 Mo, plus que la taille par défaut du worker GPU. Sans worker à jour, le VPS calcule tout lui-même, sur ses processeurs.
+Marquez-le ensuite « de confiance » dans `/admin`. Il prend le planificateur, l'apprentissage et la carte de couverture. L'apprentissage demande 4096 Mo, plus que la taille par défaut du worker GPU (3072 Mo). Sans worker à jour, le VPS calcule tout lui-même, sur ses processeurs.
+
+Le même worker peut aussi préparer les photos des scans 3D : [`BEMESH_WORKER_PHOTOS=1`](../compute/README.md#préparer-les-photos-des-scans).
 
 ## Sauvegardes
+
+### Ce qui est sauvegardé
 
 `backup.sh`, installé en `/usr/local/bin/bemeshlink-backup` avec `bemeshlink-backup.timer` (03:30), écrit dans `bemeshlink-backup` :
 
@@ -155,11 +172,16 @@ Marquez-le ensuite « de confiance » dans `/admin`. Il prend le planificateur, 
 
 `config.json`, `runtime.env`, `anthropic.key`, `mail.key`, `phone.key`, `google.key`, `telegram.key` et `tunnel.key` ne sont dans aucune sauvegarde : gardez les secrets dans votre gestionnaire de mots de passe. Les demandes et les lettres sont dans le schéma `support`, donc dans le `pg_dump` : une demande supprimée du site y reste jusqu’à 60 jours.
 
-Restaurer dans une base vide, origine arrêtée, sur les deux machines s’il y en a deux et celle qui attend d’abord :
+### Restaurer
 
-```sh
-pg_restore -d "$DSN" --no-owner --no-privileges --no-comments --exit-on-error --jobs=6 brumesh-AAAAMMJJ-HHMM.dump
-vacuumdb --analyze-in-stages -d "$DSN"
-```
+Restaurez dans une base vide, origine arrêtée, sur les deux machines s’il y en a deux et celle qui attend d’abord.
 
-Remettez ensuite les nœuds masqués (« Masquer, exporter ou effacer un nœud » du [guide maison](../home/README.md)).
+1. Prenez dans le bucket de sauvegarde le dump voulu et la liste de nœuds masqués **la plus récente** (`postgres/blocked-nodes-….txt`).
+2. Restaurez avec les outils de PostgreSQL 17. `$DSN` est la valeur de `MESHINSIGHT_POSTGRES_DSN` dans `runtime.env` ; si elle nomme `/etc/brumesh/pg-ca.crt`, c’est le chemin du conteneur : `backup.sh` montre comment lancer ces outils depuis l’image `postgres:17` avec ce fichier.
+
+   ```sh
+   pg_restore -d "$DSN" --no-owner --no-privileges --no-comments --exit-on-error --jobs=6 brumesh-AAAAMMJJ-HHMM.dump
+   vacuumdb --analyze-in-stages -d "$DSN"
+   ```
+
+3. Remettez les nœuds masqués **avant** de redémarrer l’origine : [la commande](../home/README.md#après-la-restauration-dune-sauvegarde).

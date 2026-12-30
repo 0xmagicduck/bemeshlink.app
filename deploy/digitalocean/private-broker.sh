@@ -39,7 +39,7 @@ setup)
     # the ingest runs on /opt/brumesh/python3, which sees the system packages (install.sh)
     /usr/bin/python3 -c 'import paho.mqtt.client' 2>/dev/null || apt-get install -y --no-install-recommends python3-paho-mqtt
     cat > "$CONF" <<'EOF'
-# BruMesh private observers pilot (deploy/digitalocean/private-broker.sh). Loopback only: observers come
+# BeMeshLink private observers pilot (deploy/digitalocean/private-broker.sh). Loopback only: observers come
 # through Caddy (wss://brumesh.bemeshlink.app/mqtt), the ingest through 1883.
 per_listener_settings false
 allow_anonymous false

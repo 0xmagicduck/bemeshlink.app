@@ -1,5 +1,5 @@
 [Unit]
-Description=Verify and archive the BruMesh SQLite databases to Spaces
+Description=Verify and archive the BeMeshLink SQLite databases to Spaces
 Wants=network-online.target
 After=network-online.target
 RequiresMountsFor=/srv/brumesh

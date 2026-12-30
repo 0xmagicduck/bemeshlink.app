@@ -1,5 +1,5 @@
 [Unit]
-Description=Continuous packet collection for the BruMesh live feed
+Description=Continuous packet collection for the BeMeshLink live feed
 Wants=network-online.target
 After=network-online.target
 RequiresMountsFor=/srv/brumesh

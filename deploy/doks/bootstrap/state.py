@@ -1,4 +1,4 @@
-"""Transfer a consistent BruMesh state bundle between quiesced production origins.
+"""Transfer a consistent BeMeshLink state bundle between quiesced production origins.
 
 An online export is useful for rehearsal. Stop every writer for the final export.
 A complete bundle lives in a separate directory before activation on the destination.

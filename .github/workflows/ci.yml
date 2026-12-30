@@ -1,5 +1,5 @@
-# Tests for every pull request (and on demand from the Actions tab for any branch). The Pages
-# workflow (pages.yml) reruns the suite on main before every publication, so a red suite never
+# Tests for every pull request (and on demand from the Actions tab for any branch). The deploy
+# workflow (deploy.yml) reruns the suite on main before every deployment, so a red suite never
 # reaches the site. No push trigger: it would run the same commits twice on an open PR.
 name: ci
 

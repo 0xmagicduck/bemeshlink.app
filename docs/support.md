@@ -1,6 +1,8 @@
 # Support : l'équipe IA, la boîte mail et ce qui vous revient
 
-Un visiteur écrit sur la page `/support` ou à l'adresse e-mail du site. Cinq agents IA lisent sa demande et y répondent seuls : **aucune réponse n'est relue par une personne avant de partir.** Si vous leur donnez un numéro, ils répondent aussi [au téléphone](#le-téléphone). Ce qu'ils ne peuvent ou ne doivent pas régler vous attend dans `/admin`. Sans l'équipe (elle est éteinte, ou Merle n'a pas de clé), toutes les demandes du site sont pour vous, et la boîte mail n'est pas lue.
+Ce guide s'adresse à l'éditeur du site, « vous » dans tout le texte : la personne qui tient `/admin` et répond de ce que l'équipe écrit.
+
+Un visiteur écrit sur la page `/support` ou à l'adresse e-mail du site, `support@bemeshlink.app`. Cinq agents IA lisent sa demande et y répondent seuls : **aucune réponse n'est relue par une personne avant de partir.** Si vous leur donnez un numéro, ils répondent aussi [au téléphone](#le-téléphone). Ce qu'ils ne peuvent ou ne doivent pas régler vous attend dans `/admin`. Sans l'équipe (elle est éteinte, ou Merle n'a pas de clé), toutes les demandes du site sont pour vous, et la boîte mail n'est pas lue.
 
 L'installation, le mot de passe de la boîte, l'arrêt en ligne de commande et le journal sont dans [deploy/home/README.md](../deploy/home/README.md#léquipe-ia-et-la-boîte-mail). Le code est décrit dans [architecture.md](architecture.md), et les choix de départ dans le [dossier de conception](superpowers/specs/2026-12-28-support-team-design.md).
 
@@ -15,6 +17,14 @@ L'installation, le mot de passe de la boîte, l'arrêt en ligne de commande et l
 | Savoir ce qui a été dépensé | la ligne sous l'interrupteur de l'équipe |
 | Être prévenu et répondre depuis votre téléphone | [reliez Telegram](#telegram) |
 | Interroger l'équipe pour vous-même : réseau, agenda, lettres, rappels | [ouvrez le secrétariat](#le-secrétariat) |
+
+## Sommaire
+
+- Au quotidien : [quelle demande va à l'équipe](#quelle-demande-va-à-léquipe), [qui fait quoi](#qui-fait-quoi), [d'où viennent les réponses](#doù-viennent-les-réponses), [ce qui vous revient](#ce-qui-vous-revient), [la boîte de réception de `/admin`](#la-boîte-de-réception-de-admin)
+- Les voies : [la boîte mail](#la-boîte-mail), [le téléphone](#le-téléphone)
+- Vos outils, éteints par défaut : [Google Workspace](#google-workspace), [Telegram](#telegram), [le secrétariat](#le-secrétariat)
+- Exploiter : [arrêter l'équipe](#arrêter-léquipe), [revenir à une version plus ancienne](#revenir-à-une-version-plus-ancienne), [réglages, coûts et limites](#réglages-coûts-et-limites), [évaluer](#évaluer)
+- Côté visiteur : [ce qu'il voit](#ce-que-voit-le-visiteur), [ce qui est gardé](#ce-qui-est-gardé)
 
 ## Quelle demande va à l'équipe
 
@@ -357,19 +367,22 @@ L'interrupteur de `/admin` agit en dix secondes au plus et survit aux redémarra
 
 Pour l'éteindre tout à fait, mettez `"team": {"enabled": false}` dans `config.json` et recréez le conteneur : toutes les demandes sont pour vous, la page dit qu'une personne répond, et les textes du site ne parlent plus d'agents. Rallumée, l'équipe reprend les siennes, si vous n'y avez pas répondu ; celles où quelqu'un a écrit entre-temps vous restent. La pause de Merle n'arrête pas l'équipe, et l'inverse non plus : ils ont la même clé, mais chacun son budget.
 
-### Revenir à une version d'avant la 2.89
+### Revenir à une version plus ancienne
 
-Le déploiement remet seul l'image précédente quand le site ne répond pas bien après la mise à jour. L'ancien site lit la base, mais ne connaît pas les agents : leurs réponses y sont signées « Vous » chez le visiteur et « Merle » dans `/admin`, et les liens `/support` des lettres et des notifications donnent une erreur 404. Relisez alors dans `/admin` les demandes auxquelles l'équipe a répondu. Tout redevient normal à la mise à jour suivante, et les demandes écrites entre-temps restent à vous.
+Le déploiement remet seul l'image précédente quand le site ne répond pas bien après la mise à jour. Une image plus ancienne refuse un réglage qu'elle ne connaît pas : retirez-le de `config.json` avant d'y revenir, et ne l'ajoutez qu'une fois sa version en place et saine.
 
-Les versions d'avant la 2.91 ne connaissent pas le téléphone : si `config.json` contient `phone` dans la section `team`, elles refusent ce réglage et éteignent toute l'équipe. Retirez-le avant d'y revenir.
+| Avant la version | Retirez | Sinon |
+|---|---|---|
+| 2.91 | `phone`, section `team` | toute l'équipe s'éteint |
+| 2.92 | `telegram`, section `support` | le support entier ferme, et les analyses échouent avant de publier le site |
+| 2.94 | `google`, section `team` | toute l'équipe s'éteint |
+| 2.99 | `secretary`, section `support` | comme pour `telegram`. Le nouveau `google.key` marche avec les anciennes versions |
 
-De même, retirez `google` de la section `team` avant de revenir à une version d'avant la 2.94.
-
-**Retirez aussi `telegram` de la section `support` avant de revenir à une version d'avant la 2.92.** Elle refuse ce réglage : elle ferme le support entier, et ses analyses échouent avant de publier le site. N'ajoutez donc le réglage qu'une fois la 2.92 en place et saine.
-
-**De même, retirez `secretary` de la section `support` avant de revenir à une version d'avant la 2.99** : l'effet serait le même. Le nouveau `google.key` marche avec les anciennes versions.
+**D'avant la 2.89**, l'ancien site lit la base, mais ne connaît pas les agents : leurs réponses y sont signées « Vous » chez le visiteur et « Merle » dans `/admin`, et les liens `/support` des lettres et des notifications donnent une erreur 404. Relisez alors dans `/admin` les demandes auxquelles l'équipe a répondu. Tout redevient normal à la mise à jour suivante, et les demandes écrites entre-temps restent à vous.
 
 ## Réglages, coûts et limites
+
+### Réglages dans `config.json`
 
 ```json
 "support": {"enabled": true, "retention_days": 90, "telegram": false, "secretary": false},
@@ -378,11 +391,28 @@ De même, retirez `google` de la section `team` avant de revenir à une version 
          "google": {"enabled": false, "hours": {}, "minutes": 30}}
 ```
 
-`google` met en service [Google Workspace](#google-workspace). `hours` donne vos heures de rendez-vous, en heure belge, par exemple `{"tue": "18:00-20:00", "sat": "10:00-12:00, 14:00-16:00"}` ; vide, l'équipe n'en prend pas. `minutes` est la durée d'un rendez-vous, de 10 à 240.
+| Réglage | Rôle |
+|---|---|
+| `support.enabled` | `false` retire la page et le menu |
+| `support.retention_days` | jours sans message avant la fermeture d'une demande, puis avant sa [suppression](#ce-qui-est-gardé) |
+| `support.telegram` | permet au [bot](#telegram) de vous écrire |
+| `support.secretary` | permet à votre [secrétariat](#le-secrétariat) d'y répondre |
+| `team.enabled` | `false` [éteint l'équipe](#arrêter-léquipe) |
+| `team.model` | `opus-latest` suit le modèle le plus récent, [comme pour Merle](assistant.md#toujours-le-dernier-opus), mais l'équipe n'en prend un nouveau que si son prix est connu : sinon le journal demande de l'ajouter à `assistant.prices` |
+| `team.daily_usd`, `team.monthly_usd`, `team.case_usd` | dépense au plus par jour, par mois, et pour un passage sur une demande, en dollars |
+| `team.cases` | nombre de demandes traitées en même temps |
+| `team.web` | permet la [recherche sur internet](#doù-viennent-les-réponses) |
+| `team.mail` | la boîte mail ; une adresse vide la laisse tranquille. Le tri des expéditeurs se fie au serveur de réception de Hostinger ou de Gmail, selon `imap` : avec une autre messagerie, aucune lettre n'est acceptée |
+| `team.google` | met en service [Google Workspace](#google-workspace). `hours` donne vos heures de rendez-vous, en heure belge, par exemple `{"tue": "18:00-20:00", "sat": "10:00-12:00, 14:00-16:00"}` ; vide, l'équipe n'en prend pas. `minutes` est la durée d'un rendez-vous, de 10 à 240 |
+| `team.phone` | la [ligne téléphonique](#régler) |
 
-`telegram` permet au [bot](#telegram) de vous écrire, `secretary` à votre [secrétariat](#le-secrétariat) d'y répondre. `cases` est le nombre de demandes traitées en même temps, `web` permet la recherche sur internet. `opus-latest` suit le modèle le plus récent, [comme pour Merle](assistant.md), mais l'équipe n'en prend un nouveau que si son prix est connu : sinon le journal demande de l'ajouter à `assistant.prices`. Une adresse vide laisse la boîte tranquille. Le tri des expéditeurs se fie au serveur de réception de Hostinger ou de Gmail, selon `imap` : avec une autre messagerie, aucune lettre n'est acceptée.
+### Ce que coûte une réponse
 
-Une réponse a coûté 0,10 $ en médiane, de 0,02 à 0,17 $, et pris 10 à 35 secondes (27 réponses d'essai avec Claude Opus 5.6, le 28 décembre 2026). 30 $ par mois en paient donc environ 300. Avec une recherche sur internet, une réponse a coûté 0,32 $ (un seul essai). Lire une lettre qui n'est pas du support coûte moins d'un cent. Le coût au pire est réservé avant chaque appel. L'équipe s'arrête quand il ne reste plus de quoi finir une demande, donc un peu avant la limite ; les demandes attendent alors le jour ou le mois suivant, sauf si vous répondez avant. Si Anthropic refuse parce que le compte est vide, `/admin` montre aussi « le budget est atteint », et l'équipe réessaie toutes les quinze minutes.
+Une réponse a coûté 0,10 $ en médiane, de 0,02 à 0,17 $, et pris 10 à 35 secondes (27 réponses d'essai avec Claude Opus 5.6, le 28 décembre 2026). 30 $ par mois en paient donc environ 300. Avec une recherche sur internet, une réponse a coûté 0,32 $ (un seul essai). Lire une lettre qui n'est pas du support coûte moins d'un cent.
+
+Le coût au pire est réservé avant chaque appel. L'équipe s'arrête quand il ne reste plus de quoi finir une demande, donc un peu avant la limite ; les demandes attendent alors le jour ou le mois suivant, sauf si vous répondez avant. Si Anthropic refuse parce que le compte est vide, `/admin` montre aussi « le budget est atteint », et l'équipe réessaie toutes les quinze minutes.
+
+### Limites par personne, par demande et par jour
 
 Personne ne peut dépenser à soi seul le budget de tous. Chaque jour (UTC), **une même personne coûte au plus 15 % du budget du jour** (0,75 $ sur 5 $), et tout le courrier au plus la moitié, travail interrompu compris. Le téléphone a sa propre limite, [40 % du jour et du mois](#quand-la-ligne-ne-répond-pas) ; une demande laissée pendant un appel compte ensuite comme une demande écrite. La part est vérifiée avant chaque passage : le dernier peut la dépasser de son propre coût. Au-delà, l'équipe ne lui répond plus ce jour-là : sa demande est à vous, avec la raison « limite de l'équipe atteinte », et une nouvelle lettre reste dans la boîte de réception. Un redémarrage remet ce compte à zéro.
 
@@ -391,6 +421,8 @@ Personne ne peut dépenser à soi seul le budget de tous. Chaque jour (UTC), **u
 | 3 demandes ouvertes, 5 nouvelles en 24 h, 3 créations et 10 écritures par minute | 10 messages de suite sans réponse, 100 en tout, 2 000 caractères chacun, 10 réponses de l'équipe | 200 demandes en attente, 100 nouvelles en 24 h | 100 demandes en attente, 50 nouvelles en 24 h |
 
 Une avalanche de lettres ne ferme donc jamais la page. Par e-mail, l'adresse compte à la place du réseau. L'équipe envoie au plus 8 lettres par adresse et 60 en tout par 24 heures, accusés compris ; les suivantes attendent. Les vôtres ne sont pas limitées.
+
+### Fermer le support
 
 Sans clé Anthropic, le bouton mène toujours au formulaire. `"support": {"enabled": false}` retire la page et le menu. Les demandes déjà reçues restent dans la base : elles sont toujours fermées puis supprimées à leur terme, et `node erase` s'y applique toujours. Pour tout effacer aussitôt, videz les tables du schéma `support`, sauf `telegram` et `telegram_out` si vous avez relié un compte : c'est d'après elles que le bot vide ses messages.
 
@@ -419,4 +451,4 @@ Si vous changez `BEMESH_COMPUTE_ADMIN_SECRET`, les lettres suivantes des demande
 
 ## Évaluer
 
-`python3 -m meshinsight.team.evals` fait passer des demandes types par la vraie équipe et le vrai modèle, sans rien envoyer. La commande affiche son coût estimé et s'arrête, sauf avec `--yes`. Lancez-la après un changement de consignes ou de modèle, puis lisez les réponses : la note d'un modèle ne remplace pas votre avis.
+`python3 -m meshinsight.team.evals` fait passer 52 demandes types par la vraie équipe et le vrai modèle, sans rien envoyer. La commande affiche son coût estimé et s'arrête, sauf avec `--yes`. Lancez-la après un changement de consignes ou de modèle, puis lisez les réponses : la note d'un modèle ne remplace pas votre avis.
