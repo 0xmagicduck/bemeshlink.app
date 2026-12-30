@@ -16,6 +16,7 @@ services:
     <<: *small
     image: bemeshlink-status
     build: {context: ../.., dockerfile: deploy/status/Dockerfile}
+    cpus: 2        # a tighter limit throttles the burst of each round, and the page then shows slowness that is ours
     pids_limit: 128
     init: true      # Python as process 1 would ignore the stop signal
     ports: ["127.0.0.1:8795:8795"]      # for a look through SSH
