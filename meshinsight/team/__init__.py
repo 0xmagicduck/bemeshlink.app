@@ -37,7 +37,6 @@ DEFAULTS = {
     },
     "phone": {
         "number": "",              # +32…, on which the team answers; empty: no telephone
-        "telnyx_key": "",          # public key of the Telnyx account, in base64, which signs its requests
         "model": "",               # as "model"; empty: the team's
         "max_minutes": 6,          # of a call
         "monthly_minutes": 200,    # of all calls
@@ -80,7 +79,7 @@ def settings(cfg):
         raise ValueError("team.mail.address must be a plain address, such as mail@example.org")
     line = conf["phone"]
     if not all(type(line[name]) is type(value) and (isinstance(value, str) or line[name] > 0) for name, value in DEFAULTS["phone"].items()) or line["max_minutes"] < 2:
-        raise ValueError("team.phone: number, telnyx_key and model must be text, the limits positive whole numbers, max_minutes 2 or more")
+        raise ValueError("team.phone: number and model must be text, the limits positive whole numbers, max_minutes 2 or more")
     if line["number"] and not NUMBER.fullmatch(line["number"]):
         raise ValueError("team.phone.number must be written as +3221234567")
     suite = conf["google"]
@@ -119,7 +118,7 @@ def _unreadable(path, reason):
 
 
 def phone_key():
-    """What ElevenLabs shows when it calls our server, from the host; phone.py derives the two other secrets of the line from it."""
+    """What ElevenLabs shows when it calls our server, from the host; the two other secrets of the line derive from it (phone.derive)."""
     try:
         return Path(os.environ.get("MESHINSIGHT_PHONE_KEY_FILE") or PHONE_FILE).read_text(encoding="utf-8").strip() or None
     except (OSError, UnicodeDecodeError):       # cli.py says that the line stays closed

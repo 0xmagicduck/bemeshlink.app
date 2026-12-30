@@ -1,8 +1,8 @@
-"""Make the recorded messages of the telephone line, meshinsight/web/vendor/phone-*.mp3, from messages.json, with Lotte's three voices.
+"""Make the recorded messages of the telephone line, sounds/phone-*.mp3, from messages.json, with Lotte's three voices.
 
 A take is paid by the character: alone this counts what is missing, --apply buys it. Takes are kept in --takes, named by their
-voice and text, so that only a text that changed is said again. The files are cached for a year: after a change of messages.json,
-raise its "version". Needs ffmpeg.
+voice and text, so that only a text that changed is said again. The version of messages.json is in the names of the files and in each
+consent: after a change of a text, raise it. Needs ffmpeg.
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ import subprocess
 import urllib.request
 from pathlib import Path
 
-from setup import ELEVENLABS, HERE, MODEL, VENDOR, VOICES, recordings
+from setup import ELEVENLABS, HERE, MODEL, SOUNDS, VOICES, recordings
 
 LANGS = ("fr", "nl", "en")
 RATE = 24000
@@ -70,7 +70,7 @@ def main(argv=None):
         say(key, file, lang, text)
     for out in recordings():
         _, name, lang, _ = out.split("-")
-        render([take(args.takes, one, texts[name][one]) for one in (LANGS if lang == "all" else (lang,))], VENDOR / out)
+        render([take(args.takes, one, texts[name][one]) for one in (LANGS if lang == "all" else (lang,))], SOUNDS / out)
         print(out)
 
 

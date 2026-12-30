@@ -1,7 +1,7 @@
-"""The telephone of the team over its real routes: a Telnyx that signs, an ElevenLabs that reads the stream, a scripted Claude, SQLite. No network, no call,
+"""The telephone of the team over its real routes: a gateway that signs, an ElevenLabs that reads the stream, a scripted Claude, SQLite. No network, no call,
 no money."""
-import base64
 import hashlib
+import hmac
 import http.client
 import importlib
 import json
@@ -14,42 +14,29 @@ from contextlib import closing, redirect_stdout
 from http.server import ThreadingHTTPServer
 from io import StringIO
 from unittest import mock
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlencode
 from xml.etree import ElementTree
 
 from deploy.phone import setup
 from tests import nokey, test_team_wiring
 from tests.test_assistant import APIStatus, text, tool
 from tests.test_team import LOOK, Desk, bram, lotte, nora, said, secret
-from meshinsight import api, cli, ed25519, support as S, team
+from meshinsight import api, support as S, team
 from meshinsight.assistant.store import BudgetReached
 from meshinsight.config import load_config
-from meshinsight.render import WEB
 from meshinsight.team import cast, guard, phone
 
 database_error = sqlite3.OperationalError("disk I/O error")
 KEY, NUMBER, CALLER = "k" * 43, "+3220000000", "+32470000001"
-GATE = f"{S.API}/phone/call/{phone.derive(KEY, 'gate')}"
+GATE = f"{S.API}/phone/call"
 CHAT = f"{S.API}/phone/v1/chat/completions"
 LANGS = ("fr", "nl", "en")
-SEED = hashlib.sha512(b"telnyx").digest()
-SCALAR = int.from_bytes(SEED[:32], "little") & (1 << 254) - 8 | 1 << 254
 
 
-def _pack(point):
-    x, y, z, _ = point
-    z = pow(z, ed25519.P - 2, ed25519.P)
-    return (y * z % ed25519.P | (x * z % ed25519.P & 1) << 255).to_bytes(32, "little")
-
-
-PUBLIC = _pack(ed25519._mul(SCALAR, ed25519.G))
-
-
-def sign(message):
-    """RFC 8032, section 5.1.6: ed25519.py only verifies."""
-    r = int.from_bytes(hashlib.sha512(SEED[32:] + message).digest(), "little") % ed25519.L
-    point = _pack(ed25519._mul(r, ed25519.G))
-    return point + ((r + int.from_bytes(hashlib.sha512(point + PUBLIC + message).digest(), "little") * SCALAR) % ed25519.L).to_bytes(32, "little")
+def sign(raw, stamp=None, key=phone.derive(KEY, "gate")):
+    """What the gateway sends beside its form (deploy/phone/gateway.py)."""
+    stamp = str(int(time.time()) if stamp is None else stamp)
+    return {"Content-Type": "application/x-www-form-urlencoded", "X-Line-Time": stamp, "X-Line-Signature": hmac.new(key.encode(), f"{stamp}|".encode() + raw, "sha256").hexdigest()}
 
 
 def form(say="Le réseau fonctionne.", **more):
@@ -59,8 +46,8 @@ def form(say="Le réseau fonctionne.", **more):
 
 def told(answer):
     """What a caller gets, in order: a recording, (where the key goes, what comes before it), or the name of the element."""
-    name = lambda node: re.fullmatch(rf"https://bemeshlink\.app/vendor/phone-(.+)-{phone.NOTICE}\.mp3", node.text)[1] if node.tag == "Play" else node.tag
-    return [(urlsplit(node.get("action")).query, *map(name, node)) if node.tag == "Gather" else name(node) for node in answer]
+    name = lambda node: re.fullmatch(rf"phone-(.+)-{phone.NOTICE}", node.text)[1] if node.tag == "Play" else node.tag
+    return [(f"at={node.get('action')}", *map(name, node)) if node.tag == "Gather" else name(node) for node in answer]
 
 
 def read(letter, lang="fr", again=False):
@@ -76,7 +63,7 @@ def ending(*left, lang="fr", goodbye=phone.CLOSED, first=phone.SAFE):
 MENU = [("at=menu", "menu-all"), ("at=menu", "menu-all"), "nokey-all", "Hangup"]
 SHUT = [*MENU[:2], "closed-all", "Hangup"]
 DIAL = ["thanks-fr", "Dial"]
-END = {"CallStatus": "completed", "CallbackSource": "call-progress-events"}      # in both ends, that of the call and that of <Dial>
+END = {"CallStatus": "completed"}
 
 
 def notice(lang, first="notice"):
@@ -129,7 +116,7 @@ class Line(Desk):
         self.addCleanup(self.server.shutdown)
 
     def line(self, *script, listed=(), **conf):
-        team_ = self.support.team = self.team(*script, listed=listed, phone={**team.DEFAULTS["phone"], "number": NUMBER, "telnyx_key": base64.b64encode(PUBLIC).decode(), **conf})
+        team_ = self.support.team = self.team(*script, listed=listed, phone={**team.DEFAULTS["phone"], "number": NUMBER, **conf})
         self.phone = team_.phone = phone.Phone(team_, KEY)
 
     def shut(self, why):
@@ -154,19 +141,18 @@ class Line(Desk):
         finally:
             connection.close()
 
-    # --- Telnyx ---
+    # --- the gateway ---
 
-    def telnyx(self, call="c1", at="", signed=True, number=CALLER, path=GATE, stamp=None, altered=b"", **more):
-        raw = urlencode({"CallSid": call, "From": number, "To": NUMBER, "CallStatus": "in-progress", **more}).encode()
-        stamp = str(stamp or int(time.time()))
-        headers = {"telnyx-timestamp": stamp, "telnyx-signature-ed25519": base64.b64encode(sign(stamp.encode() + b"|" + raw)).decode()} if signed else {}
-        return self.post(path + (f"?at={at}" if at else ""), raw + altered, **{"Content-Type": "application/x-www-form-urlencoded", **headers})
+    def gateway(self, call="c1", at="", number=CALLER, path=GATE, altered=b"", signed=True, **more):
+        stamp = {name: more.pop(name) for name in ("stamp", "key") if name in more}
+        raw = urlencode({"CallSid": call, "Caller": number and hashlib.sha256(number.encode()).hexdigest(), "At": at, **more}).encode()
+        return self.post(path, raw + altered, **sign(raw, **stamp) if signed else {})
 
     def ring(self, call="c1", at="", **more):
         """The elements of our answer to a request about a call."""
-        status, body = self.telnyx(call, at, **more)
+        status, body = self.gateway(call, at, **more)
         self.assertEqual(status, 200, body)
-        self.assertNotRegex(body.decode().replace('record="do-not-record"', ""), "(?i)speech|record|transcri|stream")
+        self.assertNotRegex(body.decode(), "(?i)speech|record|transcri|stream")
         if b"<Dial" in body:
             self.assertTrue(self.rows("SELECT 1 FROM calls c JOIN phone_consents p ON p.id=c.consent WHERE c.call=? AND p.key='1'", call))
         return ElementTree.fromstring(body)
@@ -180,7 +166,7 @@ class Line(Desk):
 
     def dialed(self, status, call="c1"):
         """The end of <Dial>, as its action tells it: the call itself may go on."""
-        return told(self.ring(call, "end", **END, DialCallStatus=status))
+        return told(self.ring(call, "end", DialCallStatus=status))
 
     def spend(self, share):
         """The telephone has cost that share of the team's day."""
@@ -197,7 +183,7 @@ class Line(Desk):
         """A caller who pressed 1, then accepted."""
         self.set("DELETE FROM calls")
         self.line(*script, **conf)
-        self.assertEqual(told(self.ring(signed=False)), MENU)
+        self.assertEqual(told(self.ring()), MENU)
         self.assertEqual(self.key(key), notice("fr"))
         self.assertEqual(self.key("1", "notice"), DIAL)
         self.talk = [{"role": "system", "content": "The instructions of their dashboard."}, {"role": "assistant", "content": "<LotteFR>Bonjour, ici Lotte, une IA.</LotteFR>"}]
@@ -245,18 +231,15 @@ class Line(Desk):
 class GateTests(Line):
     def test_keys_lead_from_the_menu_through_the_notice_to_the_agents(self):
         self.line()
-        self.assertEqual(told(self.ring(signed=False)), MENU)
-        self.assertEqual(self.rows("SELECT * FROM calls"), [])      # an unsigned request writes nothing
-        self.assertEqual(told(self.ring()), MENU)
+        for _ in range(2):
+            self.assertEqual(told(self.ring()), MENU)
         self.assertEqual(self.key("2"), notice("nl"))
         self.assertEqual(self.key("0", "notice"), notice("nl", "rights"))
         self.assertEqual(self.rows("SELECT * FROM phone_consents"), [])
         answer = self.ring(at="notice", Digits="1")
         self.assertEqual(told(answer), ["thanks-nl", "Dial"])
-        dial, sip = answer.find("Dial"), answer.find("Dial/Sip")
-        self.assertEqual((dial.get("timeLimit"), dial.get("callerId"), dial.get("record"), urlsplit(dial.get("action")).query), ("360", NUMBER, "do-not-record", "at=end"))
-        self.assertEqual((sip.text, sip.get("username"), sip.get("password")), (f"sip:{NUMBER}@sip.rtc.elevenlabs.io:5060;transport=tcp", "gate", phone.derive(KEY, "sip")))
-        self.assertNotIn(CALLER, ElementTree.tostring(answer, "unicode"))
+        dial = answer.find("Dial")
+        self.assertEqual((dial.text, dial.attrib), (NUMBER, {"action": "end", "timeLimit": "360", "timeout": "20"}))
         (consent, lang, key, version), = self.rows("SELECT id, lang, key, notice FROM phone_consents")
         self.assertEqual((self.call_row("state", "consent"), lang, key, version), (("talk", consent), "nl", "1", phone.NOTICE))
         self.assertEqual(self.key("1", "notice"), ["thanks-nl", "Dial"])        # asked twice
@@ -264,37 +247,22 @@ class GateTests(Line):
         kept = json.dumps(self.rows("SELECT * FROM calls") + self.rows("SELECT * FROM phone_consents"))
         self.assertNotIn(CALLER[1:], kept)
         log = self.log.getvalue()
-        self.assertIn(f"{S.API}/phone/call/-", log)
         for hidden in (CALLER[1:], phone.derive(KEY, "gate"), phone.derive(KEY, "sip"), KEY):
             self.assertNotIn(hidden, log)
 
-    def test_whoever_is_not_telnyx_finds_no_such_address(self):
+    def test_whoever_is_not_the_gateway_finds_no_such_address(self):
         self.line()
         nowhere = self.post(S.API + "/nothing", b"{}")
         self.assertEqual(nowhere[0], 404)
-        old = int(time.time()) - phone.TOLERANCE - 5
-        for more in ({"altered": b"&Digits=1"}, {"stamp": old}, {"stamp": "soon"}, {"signed": False, "Digits": "1"}, {"signed": False, "at": "notice"}, {"signed": False, "DialCallStatus": "completed"},
-                     {"signed": False, "CallStatus": "completed", "CallbackSource": "x"}, {"call": ""}, {"signed": False, "call": ""}, {"path": f"{S.API}/phone/call/{'x' * 32}"},
-                     {"path": f"{S.API}/phone/call/{phone.derive(KEY, 'sip')}"}, {"path": f"{S.API}/phone/call/"}, {"path": f"{S.API}/phone/call"}, {"path": GATE + "/x"}):
+        now = int(time.time())
+        for more in ({"altered": b"&Digits=1"}, {"stamp": now - phone.TOLERANCE - 5}, {"stamp": now + phone.TOLERANCE + 5}, {"stamp": "soon"}, {"stamp": "é"}, {"signed": False}, {"signed": False, "Digits": "1"},
+                     {"key": KEY}, {"key": phone.derive(KEY, "sip")}, {"call": ""}, {"path": GATE + "/x"}):
             with self.subTest(more):
-                self.assertEqual(self.telnyx(**more), nowhere)
-        with mock.patch(f"{__name__}.sign", return_value=b"x" * 64):
-            self.assertEqual(self.telnyx(), nowhere)
-        with mock.patch(f"{__name__}.sign", return_value=b"x"):
-            self.assertEqual(self.telnyx(), nowhere)
+                self.assertEqual(self.gateway(**more), nowhere)
         self.assertEqual(self.post(GATE, b"x" * 20000), nowhere)
         self.assertEqual(self.post(GATE, None, "GET"), nowhere)
         self.assertEqual(self.rows("SELECT * FROM calls"), [])
-        self.assertEqual(self.log.getvalue().count("without the signature of Telnyx"), 1)
-
-    def test_a_wrong_public_key_is_told_by_the_log_and_by_the_check(self):
-        other = base64.b64encode(b"x" * 32).decode()
-        self.line(telnyx_key=other)
-        for _ in range(2):
-            self.assertEqual(self.telnyx()[0], 404)
-        self.assertEqual(self.log.getvalue().count("a request without the signature of Telnyx was refused"), 1)
-        for sent, status in ((other, 200), (base64.b64encode(PUBLIC).decode(), 409)):       # what deploy/phone/setup.py --check sends
-            self.assertEqual(self.post(CHAT, json.dumps({"messages": [], "telnyx_key": sent}), Authorization=f"Bearer {KEY}")[0], status)
+        self.assertEqual(self.log.getvalue().count("without the signature of the gateway"), 1)
 
     def test_nothing_but_the_right_key_after_the_notice_dials(self):
         self.line()
@@ -323,10 +291,10 @@ class GateTests(Line):
             self.key("1", call=call)
         self.assertEqual(self.key("1", "notice"), DIAL)
         self.assertEqual(self.key("1", "notice", "c2"), ["busy-all", "Hangup"])         # both had heard the notice
-        self.assertEqual(told(self.ring("c3", signed=False)), ["busy-all", "Hangup"])
+        self.assertEqual(told(self.ring("c3")), ["busy-all", "Hangup"])
         self.assertEqual((self.phone.status(), self.phone.admin()["shut"]), ({"number": NUMBER, "open": False}, "busy"))
         self.assertEqual(self.over(), [])
-        self.assertEqual(told(self.ring("c3", signed=False)), MENU)
+        self.assertEqual(told(self.ring("c3")), MENU)
 
     def test_the_owner_reads_the_minutes_that_were_spoken(self):
         self.line(monthly_minutes=11)
@@ -337,16 +305,16 @@ class GateTests(Line):
 
     def test_too_many_calls_are_not_picked_up(self):
         self.line(daily_calls=2)
-        for number in (CALLER, "anonymous", "Restricted"):          # those who hide their number are one caller
+        for number in (CALLER, ""):          # those who hide their number are one caller
             for n in range(2):
                 self.key("12" if n else "1", call=f"{number}{n}", number=number)
             self.assertEqual(told(self.ring(f"{number}2", number=number)), ["Reject"])
-        self.assertEqual(len(self.rows("SELECT * FROM calls")), 4)
+        self.assertEqual((len(self.rows("SELECT * FROM calls")), len(self.rows("SELECT DISTINCT client FROM calls"))), (4, 2))
         self.assertEqual(told(self.ring("other", number="+32470000002")), MENU)
         self.assertEqual(told(self.ring(CALLER + "0")), notice("fr"))       # a call that was taken goes on
         client, = self.rows("SELECT client FROM calls WHERE call='other'")[0]
         self.set("INSERT INTO blocked(client, until) VALUES (?,?)", client, time.time() + 60)
-        self.assertEqual(told(self.ring("again", number="+32470000002", signed=False)), ["Reject"])
+        self.assertEqual(told(self.ring("again", number="+32470000002")), ["Reject"])
 
     def test_a_busy_line_does_not_use_up_the_calls_of_whoever_redials(self):
         self.line(daily_calls=2)
@@ -382,7 +350,7 @@ class GateTests(Line):
         self.talking(form(), form())
         self.assertEqual(phone.SHARE, 0.4)
         self.spend(0.29)
-        self.assertEqual((self.phone.admin()["shut"], told(self.ring("c2", signed=False))), ("busy", ["busy-all", "Hangup"]))
+        self.assertEqual((self.phone.admin()["shut"], told(self.ring("c2"))), ("busy", ["busy-all", "Hangup"]))
         self.spend(0.02)        # less than a quarter of its share is left: a call that begins would stop half-way
         self.assertEqual((self.phone.admin()["shut"], self.phone.status()["open"]), ("budget", False))
         self.assertEqual(self.hears("Le réseau marche ?")[1], False)       # the call under way goes on
@@ -400,7 +368,7 @@ class GateTests(Line):
         self.line(monthly_minutes=10)
         for why, heard in (("pause", ["closed-all", "Hangup"]), ("budget", SHUT), ("error", SHUT)):
             self.shut(why)
-            self.assertEqual((told(self.ring(why, signed=False)), told(self.ring(why))), (heard, heard))
+            self.assertEqual((told(self.ring(why)), told(self.ring(why))), (heard, heard))
             self.assertEqual((self.phone.admin()["shut"], self.phone.status()["open"]), (why, False))
             # the menu is there for the number of a request, and for nothing else; a key tells a language
             for digits, lang in (("1", "fr"), ("2", "nl"), ("3", "en"), ("4", "all"), ("123456", "all")):
@@ -413,13 +381,13 @@ class GateTests(Line):
         self.assertEqual(self.key("1", "notice"), ["closed-fr", "Hangup"])
         self.shut(None)
         self.set("UPDATE calls SET state='done', talked=?, seconds=241", time.time())
-        self.assertEqual(told(self.ring("c2", signed=False)), SHUT)
+        self.assertEqual(told(self.ring("c2")), SHUT)
         self.assertEqual({k: v for k, v in self.phone.admin().items() if k in ("open", "shut", "minutes", "calls_today", "monthly_minutes")},
-                         {"open": False, "shut": "minutes", "minutes": 4.0, "calls_today": 1, "monthly_minutes": 10})
+                         {"open": False, "shut": "minutes", "minutes": 4.0, "calls_today": 2, "monthly_minutes": 10})
         self.set("UPDATE calls SET seconds=240")
-        self.assertEqual(told(self.ring("c2", signed=False)), MENU)
+        self.assertEqual(told(self.ring("c2")), MENU)
         self.set("UPDATE calls SET seconds=9999, talked=?", time.time() - 32 * 86400)       # last month
-        self.assertEqual(told(self.ring("c2", signed=False)), MENU)
+        self.assertEqual(told(self.ring("c2")), MENU)
 
 
 class CodeTests(Line):
@@ -1140,7 +1108,7 @@ class EndTests(Line):
         self.assertEqual(self.rows("SELECT category, lang, state FROM threads"), [("help", "fr", "waiting")])
         self.assertEqual(self.rows("SELECT author, body FROM messages"), [("visitor", self.LETTER)])
         self.assertEqual((self.team_.book.case(thread)["stage"], self.team_.book.case(thread)["by"], self.call_row("words")), ("new", "phone", ("{}",)))
-        self.assertEqual(told(self.ring("c2", signed=False)), MENU)
+        self.assertEqual(told(self.ring("c2")), MENU)
         self.assertEqual(self.key(digits, call="c2"), ["notready-fr", ("at=erase", "Say"), "Hangup"])
         self.work()
         self.assertEqual((self.team_.book.case(thread)["stage"], self.told), ("done", ["answer"]))
@@ -1148,7 +1116,7 @@ class EndTests(Line):
         self.assertEqual(told(self.ring("c3")), SHUT)
         answer = self.ring("c3", "menu", Digits=digits)
         say = answer.find("Say")
-        self.assertEqual((told(answer), say.get("language")), (["Say", ("at=erase", "Say"), "Hangup"], "fr-BE"))
+        self.assertEqual((told(answer), say.get("language")), (["Say", ("at=erase", "Say"), "Hangup"], "fr"))
         self.assertIn("BE BRU DOWN est probablement en panne", say.text)
         self.assertNotIn(digits, json.dumps(self.rows("SELECT * FROM calls")))
         for hidden in ("http", self.LETTER, "[["):
@@ -1170,7 +1138,7 @@ class EndTests(Line):
         self.assertEqual(self.key(digits, call="c2"), read)
         for key, at in (("1", "erase"), ("1", "sure")):
             self.assertEqual(self.key(key, at, "c2"), ["Hangup"])
-        self.assertEqual(self.key("9", "sure", "c2"), sure)         # our address is not signed: the row of the call says that nobody was warned
+        self.assertEqual(self.key("9", "sure", "c2"), sure)         # the row of the call says that nobody was warned
         self.shut("budget")         # whatever the state of the line
         self.assertEqual(self.key("9", "erase", "c2"), sure)
         self.assertEqual(len(self.rows("SELECT * FROM threads")), 1)
@@ -1200,17 +1168,12 @@ class EndTests(Line):
 
     def test_the_end_of_dial_is_told_from_the_end_of_the_call(self):
         self.talking()
-        self.assertEqual(self.dialed("no-answer"), ["closed-fr", "Hangup"])         # nobody ever spoke
+        self.assertEqual(self.dialed("failed"), ["closed-fr", "Hangup"])         # nobody ever spoke
         self.talking(form())
         self.hears("Le réseau marche ?")
         self.set("UPDATE calls SET talked=talked-240")
-        self.assertEqual(self.dialed("canceled"), ["Hangup"])
+        self.assertEqual(self.dialed("failed"), ["Hangup"])
         self.assertAlmostEqual(self.call_row("seconds")[0], 240, delta=5)       # what was spoken counts, however it ended
-        self.line()
-        for status in phone.ENDED:
-            self.ring(status)
-            self.assertEqual(told(self.ring(status, CallStatus=status, CallbackSource="call-progress-events")), [])
-            self.assertEqual(self.call_row("state", call=status), ("done",))
 
     def test_a_call_from_the_page_is_followed_and_answered_there(self):
         self.page(form("Bram vous répond.", to="bram"), LOOK, form("Ce répéteur est absent de la carte. C’est à l’équipe.", letter=self.LETTER))
@@ -1546,9 +1509,6 @@ class EndTests(Line):
         self.assertEqual(self.phone.sweep(), 60)
         self.assertEqual((len(self.rows("SELECT * FROM threads")), self.call_row("state", "seconds")[0], len(self.rows("SELECT * FROM messages"))), (1, "done", 1))
         self.assertAlmostEqual(self.call_row("seconds")[0], 90, delta=5)
-        line, = [row for row in self.usage() if row["route"] == "phone"]
-        self.assertEqual((line["model"], line["calls"]), ("telephone", 1))
-        self.assertAlmostEqual(line["usd"], 1.5 * phone.LINE_USD, delta=0.003)
         self.assertEqual((self.team_.presence()["busy"], self.key("1", "notice")), ([], ["Hangup"]))
 
     def test_the_sweep_ends_the_calls_that_nobody_ended(self):
@@ -1580,13 +1540,6 @@ class EndTests(Line):
         self.shut("budget")
         self.over()
         self.assertEqual(self.owner, [("Nouvelle demande", "help")])
-
-    def test_a_cost_that_cannot_be_written_keeps_nobody_on_the_line(self):
-        self.file()
-        self.shut("budget")
-        with mock.patch.object(type(self.team_.mind.store), "settle", side_effect=database_error):
-            self.assertEqual(self.telnyx(**END)[0], 503)
-        self.assertEqual((self.over(), self.team_.presence()["busy"], self.owner, len(self.rows("SELECT * FROM threads"))), ([], [], [("Nouvelle demande", "help")], 1))
 
     def test_forgetting_a_request_covers_its_call(self):
         self.file()
@@ -1656,10 +1609,8 @@ class ClosedTests(Line):
     def test_without_a_number_nothing_of_it_exists(self):
         self.support.team = self.team()
         nowhere = self.post(S.API + "/nothing", b"{}")
-        self.assertEqual(self.telnyx(), nowhere)
+        self.assertEqual(self.gateway(), nowhere)
         self.assertEqual(self.post(GATE, None, "GET"), nowhere)
-        self.assertIn(f"{S.API}/phone/call/- 404", self.log.getvalue().replace('" ', " "))
-        self.assertNotIn(phone.derive(KEY, "gate"), self.log.getvalue())        # what Telnyx still calls once the line is closed
         self.assertEqual(self.post(CHAT, b"{}", Authorization=f"Bearer {KEY}"), nowhere)
         self.assertEqual(self.post(S.API + "/phone", json.dumps({"secret": secret(1), "lang": "fr"})), nowhere)
         self.set("INSERT INTO phone_codes(code, secret, client, lang, expires) VALUES ('c', ?, 'c', 'fr', ?)", hashlib.sha256(secret(1).encode()).hexdigest(), time.time() + 60)     # of a line that was open
@@ -1671,9 +1622,8 @@ class ClosedTests(Line):
 
     def test_a_line_that_lacks_something_does_not_open(self):
         self.team()
-        for more, key, why in (({"number": ""}, KEY, "number is empty"), ({}, None, "no key"), ({}, "short", "no key"), ({}, KEY + "é", "no key"), ({"telnyx_key": ""}, KEY, "telnyx_key"),
-                               ({"telnyx_key": "%%"}, KEY, "telnyx_key")):
-            conf = {**team.DEFAULTS["phone"], "number": NUMBER, "telnyx_key": base64.b64encode(PUBLIC).decode(), **more}
+        for more, key, why in (({"number": ""}, KEY, "number is empty"), ({}, None, "no key"), ({}, "short", "no key"), ({}, KEY + "é", "no key")):
+            conf = {**team.DEFAULTS["phone"], "number": NUMBER, **more}
             with mock.patch.dict(self.team_.conf, phone=conf), self.assertRaisesRegex(ValueError, why):
                 phone.Phone(self.team_, key)
 
@@ -1701,7 +1651,7 @@ class FlagTests(unittest.TestCase):
     setUp, serve = test_team_wiring.ServeTests.setUp, test_team_wiring.ServeTests.serve
 
     def test_the_flag_opens_the_line_when_it_has_all_it_needs(self):
-        conf = {"phone": {"number": NUMBER, "telnyx_key": base64.b64encode(PUBLIC).decode()}}
+        conf = {"phone": {"number": NUMBER}}
         (self.dir / "phone.key").write_text(KEY + "\n", encoding="utf-8")
         with mock.patch.dict("os.environ", MESHINSIGHT_PHONE_KEY_FILE=str(self.dir / "phone.key")):
             support, log = self.serve("--support-team", "--support-phone", conf=conf)
@@ -1713,12 +1663,6 @@ class FlagTests(unittest.TestCase):
         self.assertIsNone(support.team.phone)
         self.assertRegex(log, "^Support telephone disabled: no key of 32")
         self.assertNotIn(KEY, log)
-
-    def test_the_recordings_are_published_with_the_site(self):
-        with redirect_stdout(StringIO()):
-            cli.main(["--quiet", "--db", str(self.dir / "mesh.db"), "analyze", "--out", str(self.dir / "site")])
-        there = lambda folder: {path.name for path in folder.glob("vendor/phone-*.mp3")}
-        self.assertEqual((there(self.dir / "site"), len(there(WEB))), (there(WEB), 28))
 
 
 # what callers say, as speech recognition writes it, under the answer of the code that it must find: "" for none, the agents answer. Under "erase" and
@@ -1922,7 +1866,7 @@ class WordsTests(unittest.TestCase):
                 self.assertIn(words, texts[name][lang])
         names = {*(f"{name}-all" for name in ("menu", "nokey", "busy", "closed")),
                  *(f"{name}-{lang}" for name in ("notice", "rights", "thanks", "nokey", "closed", "badcode", "notready", "nofile") for lang in LANGS)}
-        self.assertEqual({path.name for path in (WEB / "vendor").glob("phone-*.mp3")}, {f"phone-{name}-{phone.NOTICE}.mp3" for name in names})
+        self.assertEqual({path.name for path in setup.SOUNDS.glob("*")}, {f"phone-{name}-{phone.NOTICE}.mp3" for name in names})
         self.assertEqual(set(setup.VOICES), {agent.capitalize() + lang.upper() for agent in phone.LINE for lang in LANGS})
 
 
