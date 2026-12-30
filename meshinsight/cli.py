@@ -265,7 +265,7 @@ def cmd_analyze(args, cfg):
                 (stage / name).write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
             else:
                 shutil.copyfile(WEB / name, stage / name)
-        for name in (*MAP_ASSETS.values(), *OFFICE.values(), "vendor/three-LICENSE.txt", ESPTOOL, *PHONE):      # the licence: the office's script names it
+        for name in (*MAP_ASSETS.values(), *OFFICE.values(), ESPTOOL, *PHONE):
             shutil.copyfile(WEB / name, stage / name)
         publish_vendor(stage, out)
         for name in (*pwa, *FLASH_PAGES.values(), *SOLAR_PAGES.values(), *PRIVACY_PAGES.values(), "alerts.json", "history.json", "packets.json", "report.json", "dashboard.json", "dashboard.v2.json", "openapi.json", *API_PAGES.values(), "404.html",
@@ -1178,7 +1178,10 @@ def main(argv=None):
     p.add_argument("--report", type=Path, default=Path("site/report.json"))
     p.set_defaults(fn=cmd_mcp)
     args = ap.parse_args(argv)
-    cfg = load_config(args.config)
+    try:
+        cfg = load_config(args.config)
+    except OSError as exc:
+        ap.error(f"--config: {exc}")
     args.fn(args, cfg)
 
 

@@ -99,7 +99,7 @@ def refresh_dashboard():
         # The restored snapshot holds no vendor/: the page needs its map library before the next national run.
         (stage / 'vendor').mkdir(exist_ok=True)
         icons = ('app-192.png', 'app-512.png')
-        for name in (*icons, *MAP_ASSETS.values(), *OFFICE.values(), 'vendor/three-LICENSE.txt', ESPTOOL, *PHONE):
+        for name in (*icons, *MAP_ASSETS.values(), *OFFICE.values(), ESPTOOL, *PHONE):
             shutil.copyfile(WEB / name, stage / name)
         if not os.path.samestat(previous, path.stat()):
             return  # the national job has published a newer snapshot

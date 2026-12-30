@@ -80,7 +80,7 @@ class TestFamily(unittest.TestCase):
 
     def test_no_page_says_a_word_of_a_telephone_line_without_its_number_nor_of_telegram(self):
         """Nor the files for search engines, nor what Merle searches. Only the script of the Support page has the words of a call, for the requests that one left."""
-        with tempfile.TemporaryDirectory() as folder, mock.patch.object(runtime, "GENERATED", Path(folder)):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.multiple(runtime, GENERATED=Path(folder), CONFIG=None):
             runtime.caddy(tunnel=True)
             said = {name: (Path(folder) / name).read_text(encoding="utf-8") for name in ("robots.txt", "sitemap.xml")}
         with nokey.awake(), mock.patch.dict("os.environ", nokey.ADMIN):

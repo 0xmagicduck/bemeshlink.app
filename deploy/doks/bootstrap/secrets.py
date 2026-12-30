@@ -37,7 +37,6 @@ def values(archive, vapid_key=None):
         'brumesh-api': [('push', ('MESHINSIGHT_VAPID_',)), ('wardrive', ('MESHINSIGHT_WARDRIVE_',))],
         'brumesh-private': [('private', ('MESHINSIGHT_PRIVATE_',))],
         'brumesh-spaces': [('spaces', ('SPACES_', 'AWS_'))],
-        'brumesh-modal': [('modal', ('MODAL_',))],
     }
     for group, files in groups.items():
         data = {key: value.encode() for name, prefixes in files for key, value in env(archive, name, prefixes).items()}

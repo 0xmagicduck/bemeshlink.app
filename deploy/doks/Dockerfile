@@ -1,7 +1,7 @@
 FROM caddy:2.11.3-alpine AS caddy
 
 # Dependencies come before the code so a commit only rebuilds the small code layer. Keep this list
-# in step with the mqtt, push, remote and postgres extras of pyproject.toml: the project itself is
+# in step with the mqtt, push and postgres extras of pyproject.toml: the project itself is
 # not installed, the entry point runs it from /app through PYTHONPATH.
 FROM python:3.12-slim-trixie AS base
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PIP_DISABLE_PIP_VERSION_CHECK=1 \
@@ -10,7 +10,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 mosqui
     && rm -rf /var/lib/apt/lists/*
 COPY --from=caddy /usr/bin/caddy /tmp/caddy-distribution
 RUN cp --no-preserve=xattr /tmp/caddy-distribution /usr/local/bin/caddy && rm /tmp/caddy-distribution
-RUN pip install --no-cache-dir 'paho-mqtt>=1.6' 'pywebpush>=2' 'modal>=1.0' 'psycopg[binary]>=3.2' \
+RUN pip install --no-cache-dir 'paho-mqtt>=1.6' 'pywebpush>=2' 'psycopg[binary]>=3.2' \
     'numpy>=1.26,<3' 'scipy>=1.11,<2' 'xgboost-cpu>=2,<4' 'boto3>=1.38,<2'
 
 FROM base AS home-deps

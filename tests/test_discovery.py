@@ -84,7 +84,7 @@ class TestDiscovery(ServedCase):
                 self.assertIn(re.sub(r"\{.*?\}", "{id}", path), routes)
 
     def test_production_routes_them_and_points_to_them(self):
-        with tempfile.TemporaryDirectory() as folder, mock.patch.object(runtime, "GENERATED", Path(folder)):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.multiple(runtime, GENERATED=Path(folder), CONFIG=None):
             runtime.caddy(tunnel=True)
             caddyfile, robots = ((Path(folder) / name).read_text(encoding="utf-8") for name in ("Caddyfile", "robots.txt"))
         site = caddyfile.partition("http://bemeshlink.app:8780 {")[2]

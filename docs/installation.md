@@ -123,7 +123,7 @@ python3 -m meshinsight --config config.json run --out site
 | `--db` | `data/mesh.db` | Magasin de paquets. Le dossier est créé au besoin |
 | `--quiet` | non | Moins de messages |
 
-N'écrivez que ce que vous changez. Un objet (`{…}`) complète les valeurs par défaut ; une liste, comme `sources`, les remplace en entier. Un fichier `--config` introuvable est ignoré sans message : si un réglage semble sans effet, vérifiez d'abord le chemin.
+N'écrivez que ce que vous changez. Un objet (`{…}`) complète les valeurs par défaut ; une liste, comme `sources`, les remplace en entier. Un fichier `--config` introuvable arrête la commande.
 
 ### Les réglages principaux
 
@@ -174,7 +174,6 @@ pip install -e '.[mqtt,fast]'
 | `fast` | NumPy, SciPy, XGBoost | Calcul sur tableaux, sur le processeur |
 | `gpu` | le même, plus CuPy (CUDA 12) | Calcul sur une carte NVIDIA |
 | `radio-fast` | Numba | Modèle radio et forêt de la couche apprise compilés, sur le processeur |
-| `remote` | modal | Entraîner la couche apprise ou planifier sur Modal |
 | `postgres` | psycopg | PostgreSQL au lieu de SQLite |
 | `scan` | pycolmap, ONNX Runtime, Pillow, NumPy, SciPy, Numba | Fabriquer le modèle 3D d'un répéteur à partir de photos (`scans`) |
 | `assistant` | anthropic, fastembed (Python 3.11 ou plus récent) | Merle, l'assistant du site |
@@ -302,7 +301,6 @@ Aucune n'est obligatoire. Les mots de passe et les jetons passent par ces variab
 | `MESHINSIGHT_GPU_LOCK` | `/tmp/meshinsight-gpu.lock` | Verrou qui fait passer les cartes de plusieurs processus l'une après l'autre |
 | `MESHINSIGHT_LOG_TIMINGS` | non | `1` : écrit la durée de chaque étape dans le journal |
 | `MESHINSIGHT_PLANNER_REMOTE`, `MESHINSIGHT_STAGES_REMOTE` | calcul sur place | Envoient des étapes à d'autres machines, voir [performances.md](performances.md) |
-| `BRUMESH_MODAL_APP` | `brumesh-learned` | Nom de l'application Modal appelée |
 | `MESHINSIGHT_MQTT_USER`, `MESHINSIGHT_MQTT_PASSWORD` | aucun | Compte de la commande `mqtt`. Une source `mqtt` nomme ses propres variables (`username_env`, `password_env`) |
 | `MESHINSIGHT_PRIVATE_MQTT_PASSWORD` | aucun | Mot de passe du broker du pilote privé, sauf autre nom dans `broker.password_env` |
 | `MESHINSIGHT_MCP_TOKEN` | aucun | Jeton exigé des clients MCP distants |
@@ -331,7 +329,7 @@ Les autres variables sont décrites avec ce qu'elles règlent :
 | « All enabled packet feeds failed » | Aucune source `corescope` active n'a répondu |
 | La carte ne se charge pas | La page est ouverte depuis le disque (`file://`), ou `vendor/` manque à côté d'elle |
 | Un rapport vide | Aucune réception dans les dernières 24 h (`status` le dit), une zone dont `region` ne contient aucun nœud, ou des sources `mqtt` seules, que `run` ne lit pas : utilisez `live`, puis `analyze` |
-| Un réglage sans effet | `--config` est placé après la sous-commande (erreur), ou le chemin n'existe pas (aucun message) |
+| « --config: No such file or directory » | Le chemin donné n'existe pas. `--config` se place avant la sous-commande |
 | `restore` ou `snapshot` échoue sur un fichier existant | Les deux refusent d'écraser : donnez un nouveau chemin |
 
 La version installée et l'historique des versions sont dans [CHANGELOG.md](../CHANGELOG.md). Pour signaler un problème, voir [CONTRIBUTING.md](../CONTRIBUTING.md).

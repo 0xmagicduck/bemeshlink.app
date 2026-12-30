@@ -80,7 +80,7 @@ DEFAULT_CONFIG = {
         "address": None,         # postal address of the controller
         "company_number": None,  # enterprise number (BCE/KBO, also the VAT number) if the publisher has one, e.g. "BE 0123.456.789"
         "log_retention": None,   # how long the server journal keeps the origin's logs, e.g. "30 jours"
-        "transfers": None,       # safeguards for transfers outside the EU (Cloudflare, Modal, Hugging Face, GitHub)
+        "transfers": None,       # safeguards for transfers outside the EU (Cloudflare, Hugging Face, GitHub)
     },
 }
 
@@ -124,7 +124,7 @@ def check_channels(settings):
 
 
 def load_config(path: str | Path | None) -> dict:
-    given = json.loads(Path(path).read_text(encoding="utf-8")) if path and Path(path).exists() else {}
+    given = json.loads(Path(path).read_text(encoding="utf-8")) if path else {}
     cfg = _merge(DEFAULT_CONFIG, given)
     check_channels(cfg["channels"])
     # Merle is on by default, but a generic ANTHROPIC_API_KEY of the environment may only spend money when the

@@ -29,6 +29,7 @@ export default defineConfig({
     assetsInlineLimit: 100_000_000,
     modulePreload: { polyfill: false },   // one script in one page: nothing to preload
     target: "es2022",
+    license: { fileName: "licenses.txt" },   // the packages in the page ask for their notices, which minifying drops
   },
   test: {
     environment: "jsdom",

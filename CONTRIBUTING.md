@@ -54,7 +54,6 @@ N'installez que ceux du code que vous touchez, avec `pip install -e '.[nom]'` :
 | `fast` | NumPy, SciPy, XGBoost | calculs lourds sur des tableaux |
 | `gpu` | les mêmes et CuPy (CUDA 12) | les mêmes sur une carte NVIDIA |
 | `radio-fast` | Numba | postérieurs radio et forêt de la couche apprise compilés sur CPU |
-| `remote` | Modal | entraînement et planificateur déportés sur Modal |
 | `postgres` | psycopg | PostgreSQL à la place de SQLite, comme en production |
 | `scan` | pycolmap, ONNX Runtime, Pillow, NumPy, SciPy, Numba | modèles 3D des répéteurs |
 | `assistant` | anthropic, fastembed (Python 3.11 au moins) | Merle, équipe du support et recherche par vecteurs |

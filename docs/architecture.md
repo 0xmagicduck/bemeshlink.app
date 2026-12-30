@@ -24,7 +24,7 @@ flowchart LR
     store[("Magasin (store.py)<br/>SQLite ou PostgreSQL")]
     wd[("wardrive.db")]
     an["Analyzer.run()<br/>analysis.py et les modèles"]
-    work["Worker de confiance<br/>ou Modal (facultatif)"]
+    work["Worker de confiance<br/>(facultatif)"]
     out["Site publié (cmd_analyze)<br/>report.json, pages, JSON"]
     api["api.py<br/>API, MCP, pages et envois"]
     stdio["mcp.py<br/>MCP sur stdio"]
@@ -195,7 +195,7 @@ Quand la grille belge existe, les liens radio et la couche apprise la lisent en 
 | `learnfast.py` | Couche apprise : postérieurs de tous les liens à la fois, arbres par XGBoost |
 | `forestfast.py` | Forêt de la couche apprise compilée sur CPU (Numba), avec les sommes de `ml.GBDT.predict` bit pour bit |
 | `radiofast.py` | Postérieurs de liens indépendants du modèle physique, compilés sur CPU (Numba) |
-| `remote.py` | Entraînement de la couche apprise dans un conteneur Modal (`"learned": {"remote": "modal"}`, application `deploy/digitalocean/modal_learned.py`), sur place si l'appel échoue. Trois étapes de l'analyse (`STAGES` : positions, modèle radio, wardriving) sur un worker de confiance, avec le même repli (`stage()`) |
+| `remote.py` | Entraînement de la couche apprise (`"learned": {"remote": "worker"}`), planificateur et trois étapes de l'analyse (`STAGES` : positions, modèle radio, wardriving) sur un worker de confiance, sur place si l'appel échoue |
 | `compute/` | Calcul communautaire et de confiance, [détaillé plus bas](#calcul-communautaire-compute) |
 
 Chaque appelant garde son chemin en Python pur, qui reste la référence : un moteur de tableaux doit reproduire ses chiffres (le noyau de terrain est compilé sans contraction FMA pour cette raison). `meta.compute` indique le moteur utilisé et les étapes parties ailleurs.
@@ -506,7 +506,7 @@ Chaque push sur `main` lance `.github/workflows/deploy.yml`, qui rejoue les test
 
 Le BBS (`bbs/`) est un service à part : son conteneur, sa base SQLite et ses secrets ne dépendent pas de `meshinsight`. Le tableau de bord ne fait qu'afficher un lien vers lui quand la clé `bbs_url` est configurée.
 
-`deploy/digitalocean/` et `deploy/doks/` décrivent d'anciennes productions. L'image et les workflows y prennent encore quelques fichiers : `Dockerfile`, `runtime.py`, `smoke.py`, `mesh.caddy`, `spaces.py`, `mosquitto.conf`, les applications Modal et la redirection de GitHub Pages.
+`deploy/digitalocean/` et `deploy/doks/` décrivent d'anciennes productions. L'image et les workflows y prennent encore quelques fichiers : `Dockerfile`, `runtime.py`, `smoke.py`, `mesh.caddy`, `spaces.py`, `mosquitto.conf` et la redirection de GitHub Pages.
 
 ## Tests et intégration continue
 

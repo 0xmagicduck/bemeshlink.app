@@ -283,7 +283,7 @@ class ServiceTests(unittest.TestCase):
         self.assertIn("--support-telegram", command("0"))
         self.assertNotIn("--support-telegram", command("1"))
         with mock.patch.object(cli, "cmd_api") as serve:
-            cli.main(command("0")[3:])
+            cli.main(command("0")[5:])      # after --config and its file, which is not here
         self.assertTrue(serve.call_args[0][0].support_telegram)
 
 

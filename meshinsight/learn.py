@@ -106,7 +106,7 @@ DEFAULTS = {
                                  # its links, which the sector residuals and localization.py already absorb)
     "street_effect_grid": (3.0, 6.0, 10.0),  # dB: prior spreads of the repeaters' street effects tried on held-out
                                  # squares (street_levels); empty or None: no street effects, as before 2.54
-    "remote": None,              # "modal": train in a Modal container (remote.py), locally when it fails
+    "remote": None,              # "worker": train on a trusted worker (remote.py), locally when it fails
     "seed": 13,
 }
 

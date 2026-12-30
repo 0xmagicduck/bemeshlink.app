@@ -4,6 +4,15 @@ Les changements notables de BeMeshLink (paquet Python `meshinsight`) sont consig
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.100.1 — Modal retiré, licences publiées, `--config` vérifié
+
+Les chiffres du site ne changent pas.
+
+- **Calcul.** Modal ne sert plus : le code qui l’appelait, son application, son extra Python (`remote`) et ses réglages (`BRUMESH_MODAL_APP`, `BRUMESH_HOME_MODAL_APP`) sont retirés. L’entraînement, le planificateur et les étapes de l’analyse partent toujours vers les workers de confiance, ou se font sur place. Une configuration restée à `"worker,modal"` continue avec les workers et le signale dans le journal ; `"modal"` seul calcule sur place.
+- **Configuration.** Un fichier `--config` introuvable arrête la commande avec son chemin, au lieu d’appliquer les valeurs par défaut sans rien dire. L’origine refuse de même de démarrer sans `config.json`.
+- **Licences.** Les notices des bibliothèques compilées dans le tableau de bord (React, Radix, TanStack, Motion, Lucide…) sont écrites par la construction dans `meshinsight/web/app/licenses.txt` et publiées dans `vendor/licenses.txt`. Celles de MapLibre, PMTiles, esptool-js et des polices sont publiées à côté. La page Vie privée y mène.
+- **Vie privée.** La page attribue la population à Kontur Population (CC BY 4.0) et non plus à Statbel, qui fournit les limites administratives. Modal ne figure plus parmi les prestataires.
+
 ## 2.100.0 — Le site se présente aux agents IA
 
 Un agent qui arrive sur le site trouve seul l’API, le serveur MCP et la façon de s’en servir. Rien ne change pour les visiteurs ni dans les chiffres.

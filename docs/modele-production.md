@@ -177,7 +177,7 @@ Chaque entraînement ajoute une fiche à `model_registry` dans le magasin (90 de
 - **Montée en puissance automatique.** Plus il y a de relevés, plus l'étage rue et les effets par répéteur s'écartent de l'a priori des observateurs, grâce au rétrécissement. Aucun poids n'est fixé à la main entre les deux sources.
 - **Retour arrière automatique.** Si le réseau change et que la couche se met à prédire moins bien que la physique sur les nouveaux pings, le veto prospectif la désactive pour les portables, jusqu'à ce que les pings suivants renversent le verdict.
 - **Changement de version.** Quand `learn.VERSION` change, la première analyse réentraîne la couche. Version 8 (2.57) : portées `TX` propres à chaque répéteur. Version 9 (2.60.2) : journées « succès seulement » retirées ; le verdict prospectif est reparti de zéro à la même occasion.
-- **Où tourne l'entraînement.** Avec `learned.remote`, il part sur un worker de confiance ou sur Modal, et le serveur le fait lui-même si l'envoi échoue. Voir [le calcul distribué](../deploy/compute/README.md).
+- **Où tourne l'entraînement.** Avec `learned.remote`, il part sur un worker de confiance, et le serveur le fait lui-même si l'envoi échoue. Voir [le calcul distribué](../deploy/compute/README.md).
 
 ## Configuration
 
@@ -201,7 +201,7 @@ Clés du bloc `learned` :
 | Clé | Défaut | Rôle |
 |---|---|---|
 | `enabled` | `true` | `false` : pas de couche apprise |
-| `remote` | `null` | Machines qui entraînent, dans l'ordre : `"worker"`, `"modal"` ou `"worker,modal"` ; `null` : le serveur |
+| `remote` | `null` | `"worker"` : un worker de confiance entraîne ; `null` : le serveur |
 | `folds` | `5` | Groupes de la validation croisée |
 | `min_gain` | `0.002` | Gain hors échantillon (nat par lien) avant d'appliquer l'étage 1 |
 | `history_days` | `null` | Jours d'historique des liens répéteurs ; `null` : tout |

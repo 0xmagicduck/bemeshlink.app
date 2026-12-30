@@ -227,7 +227,7 @@ class LauncherTests(unittest.TestCase):
         command = self.api_command("0")
         self.assertLessEqual(set(FLAGS), set(command))
         with mock.patch.object(cli, "cmd_api") as serve:        # an option that serve does not know would end the container at each start
-            cli.main(command[3:])
+            cli.main(command[5:])      # after --config and its file, which is not here
         self.assertTrue(serve.call_args[0][0].support_team and serve.call_args[0][0].support_mail)
 
     def test_the_password_is_mounted_in_production_only_and_only_where_it_is(self):

@@ -6,6 +6,7 @@ import hashlib
 import html
 import json
 import re
+import shutil
 import time
 from os import environ
 from urllib.parse import quote, urlsplit
@@ -306,7 +307,10 @@ def _vendor(folder: Path, name: str, script: str) -> str:
 
 
 def publish_vendor(stage: Path, out: Path):
-    """Move what render() wrote to stage/vendor beside the published pages, before the pages that name it."""
+    """Move what render() wrote to stage/vendor beside the published pages, before the pages that name it, with the
+    licences of all that is published there or built into the pages."""
+    for file in (WEB / "app" / "licenses.txt", *(WEB / "vendor").glob("*-LICENSE.txt"), *(WEB / "vendor").glob("*-OFL.txt")):
+        shutil.copyfile(file, stage / "vendor" / file.name)
     (out / "vendor").mkdir(exist_ok=True)
     for file in (stage / "vendor").iterdir():
         file.replace(out / "vendor" / file.name)
