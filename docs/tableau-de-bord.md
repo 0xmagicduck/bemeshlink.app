@@ -118,7 +118,7 @@ Quand une nouvelle analyse est publiée, la page la prend sans se recharger si p
 
 ## Suis-je entendu ?
 
-Pour un nœud donné, la page suit en direct les réceptions de ses annonces par les observateurs. Envoyez une annonce depuis votre radio : la page guette pendant trois minutes. Si le flux est coupé, elle redemande la liste toutes les 15 secondes.
+Pour un nœud donné, la page suit en direct les réceptions de ses annonces par les observateurs. Envoyez une annonce depuis votre radio : la page guette pendant dix minutes, car la collecte demande les nouveaux paquets toutes les cinq minutes. Si le flux est coupé, elle redemande la liste toutes les 15 secondes, sinon une fois par minute.
 
 La route `/api/v1/heard?node=<8 à 64 caractères hexadécimaux de la clé>` renvoie ces réceptions sur 7 jours (200 au plus). Il faut une base lue en direct : `serve --live-db data/mesh.db` ou `--live-mqtt-db`.
 

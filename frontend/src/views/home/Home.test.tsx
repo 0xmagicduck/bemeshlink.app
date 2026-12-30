@@ -33,6 +33,17 @@ test.each(["en", "fr"] as Lang[])("the state and the figures read as the server 
   expect(within(outages).getAllByRole("button").map((b) => `<li>${/Gent Noord|Leuven Oost/.exec(b.textContent!)![0]}</li>`).join("")).toBe(paint.__HOME_FINDINGS__);
 });
 
+test("the home names the analyzer its packets come from, with a link", () => {
+  const view = show(fullReport());
+  expect(screen.queryByTestId("home-credits")).toBeNull();
+  view.unmount();
+  SHELL.credits = [{ href: "https://analyzer.on8ar.eu", label: "ON8AR" }];
+  show(fullReport());
+  expect(screen.getByTestId("home-credits")).toHaveTextContent("Data: ON8AR");
+  expect(screen.getByRole("link", { name: "ON8AR" })).toHaveAttribute("href", "https://analyzer.on8ar.eu");
+  delete SHELL.credits;
+});
+
 test("the national home says what it is and links its pages, another site does not", () => {
   const view = show(fullReport());
   expect(screen.queryByTestId("home-about")).toBeNull();

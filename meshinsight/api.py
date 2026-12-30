@@ -87,6 +87,7 @@ NODE_STATUSES = ("up", "uncertain", "likely-down", "down", "idle", "retired")
 CORS = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "POST, OPTIONS",
         "Access-Control-Allow-Headers": "Content-Type, X-API-Key"}
 HEAVY_PER_MINUTE = 60     # /reach, /prefixes/suggest and /heard, in MCP too: up to 0.3 s of CPU or a database query each
+RESUME = 3000             # receptions a stream may have missed and still take up again: more than one round of the collector brings
 LIVE_PER_CLIENT = 10      # live streams one address may hold, of MESHINSIGHT_LIVE_MAX_STREAMS in all
 DEFAULT_LIMIT = 25
 MAX_LIMIT = 200
@@ -964,7 +965,7 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                 try:
                     row = feed.conn.execute("SELECT (SELECT MAX(ts) FROM observations) AS latest, "
                                             "(SELECT MAX(updated) FROM observers) AS directory").fetchone()
-                    # how long ago a source's observer list was last read: every 10 min while live collection works
+                    # how long ago packets last named an observer: about 5 min at most while live collection works
                     return {"latest": row["latest"], "observers_age_seconds":
                             None if row["directory"] is None else max(0, round(time() - row["directory"]))}
                 finally:
@@ -1291,7 +1292,7 @@ def serve(snapshot, host, port, push=None, mcp_origin=None, mcp_token=None, *, p
                 cursors = [int(value) for value in parts
                            if value.isascii() and value.isdecimal() and len(value) <= 19]
                 resume = (stream == live_stream_id and len(parts) == len(cursors) == len(feeds)
-                          and all(max(0, end - 500) <= cursor <= end
+                          and all(max(0, end - RESUME) <= cursor <= end
                                   for cursor, end in zip(cursors, latest.values())))
                 last_ids = dict(zip(feeds, cursors)) if resume else latest.copy()
                 initial = [] if resume else [

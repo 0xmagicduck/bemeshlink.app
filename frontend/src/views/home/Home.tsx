@@ -88,6 +88,16 @@ function Now({ report }: { report: Report }) {
   );
 }
 
+/** Who the packets come from, as render.py painted it (_home_credits). */
+function DataFrom() {
+  if (!SHELL.credits) return null;
+  const [before, after] = tr("Data: {0}").split("{0}");
+  return (
+    <p data-testid="home-credits" className="mt-2 text-sm">{before}
+      {SHELL.credits.map(({ href, label }, i) => <span key={href}>{i > 0 && ", "}<a href={href} target="_blank" rel="noopener" className={LINK}>{label}</a></span>)}{after}</p>
+  );
+}
+
 /** What this site is and the pages beside it, on the national site, as render.py painted it (_home_about). */
 function About() {
   if (!SHELL.about) return null;
@@ -190,6 +200,7 @@ export function Home({ report: given }: { report?: Report }) {
             <p className="flex items-baseline justify-between gap-3 text-xs text-ink-2"><b className="type-title text-sm text-ink">{SHELL.region || placeName(report.meta.region)}</b>
               <a href="#join" className="underline decoration-ink/30 underline-offset-2 hover:decoration-ink">{tr("New here? What is MeshCore?")}</a></p>
             {past ? <Then report={report} replay={replay} /> : <Now report={report} />}
+            <DataFrom />
             {!past && <WeekLine report={report} replay={replay} />}
           </section>
         }

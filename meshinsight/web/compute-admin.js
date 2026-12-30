@@ -135,7 +135,7 @@ function services(site, now) {
   if (receptionState) add("Collecte mesh", ...receptionState);
   else {
     const age = now - (reception.latest ?? 0);
-    add("Collecte mesh", age > 3600 ? "down" : age > 600 ? "warn" : "ok",
+    add("Collecte mesh", age > 3600 ? "down" : age > 900 ? "warn" : "ok",
       reception.latest == null ? "Aucune réception enregistrée" : "Dernier paquet reçu " + ago(reception.latest, now));
   }
 

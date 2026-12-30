@@ -44,7 +44,7 @@
         "data_description": {
           "areas": "Chacune reçoit son propre appareil.",
           "outage_map": "Une entité geo_location par répéteur en panne.",
-          "live": "Vous prévient dès qu’une annonce de vos répéteurs est entendue. Occupe une connexion permanente, et le serveur en a un nombre limité pour tout le monde : activez-le seulement si vous vous en servez."
+          "live": "Vous prévient, en cinq minutes environ, quand une annonce de vos répéteurs est entendue. Occupe une connexion permanente, et le serveur en a un nombre limité pour tout le monde : activez-le seulement si vous vous en servez."
         }
       }
     }

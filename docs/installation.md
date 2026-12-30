@@ -23,7 +23,7 @@ cd bemeshlink.app
 python3 -m meshinsight run --out site      # collecte + analyse + rendu
 ```
 
-Sans configuration, l'instance suit Bruxelles (18 km autour du centre) et lit les paquets bruts d'[ON8AR](https://analyzer.on8ar.eu), une instance CoreScope. La première collecte remonte 24 h de paquets et 72 h d'annonces (`--backfill-hours`, `--advert-backfill-hours`). Les suivantes ne récupèrent que la nouveauté.
+Sans configuration, l'instance suit Bruxelles (18 km autour du centre) et lit les paquets bruts d'[ON8AR](https://analyzer.on8ar.eu), une instance CoreScope. **Il faut une clé de son opérateur**, dans la variable `MESHINSIGHT_ON8AR_KEY` : sans elle, rien ne lui est demandé. Voir [Sources de paquets](#sources-de-paquets) pour lire autre chose. La première collecte remonte 24 h de paquets et 72 h d'annonces (`--backfill-hours`, `--advert-backfill-hours`). Les suivantes ne récupèrent que la nouveauté.
 
 Deux dossiers apparaissent, ignorés par git :
 
@@ -206,11 +206,22 @@ python3 -m meshinsight import capture.jsonl --observer mon-noeud
 
 Un observateur placé là où le tableau de bord signale un « observateur le plus sollicité », ou des répéteurs entendus par un seul observateur, améliore directement la vivacité et le modèle de signal.
 
+### Les conditions d'ON8AR
+
+L'opérateur d'ON8AR paie seul son serveur. bemeshlink.app le lit à ses conditions :
+
+- une clé personnelle, et un seul serveur qui collecte ;
+- une requête par minute au plus, uniquement pour les nouveaux paquets ;
+- « Données : ON8AR », avec le lien, sur la carte et l'accueil ;
+- le prévenir avant toute nouvelle utilisation importante de ses données.
+
+Le code impose le rythme, la clé et l'absence d'annuaires, même si `config.json` dit autre chose. Le repos d'une minute se compte par processus : ne lancez pas `run`, `collect` ou `backfill` à côté de `live`. La clé vaut pour bemeshlink.app seulement. Pour votre propre instance, demandez-lui la vôtre. `backfill` relit de l'historique : ce n'est pas un nouveau paquet, demandez-lui d'abord.
+
 ### Déclarer ses sources dans la configuration
 
 Pour ajouter une source ou désactiver ON8AR, modifiez `sources`. L'ordre est celui de la confiance : quand deux sources décrivent le même observateur ou le même nœud, la première l'emporte. `config.example.json` donne les entrées connues, toutes désactivées (`"enabled": false`) sauf ON8AR.
 
-- **`corescope`** : une instance CoreScope (`url`, `seed_nodes`, `page_size`, `interval_s`, `timeout_s`), lue par `collect`, `run` et `live`. Pendant la collecte continue, chaque source a son propre rythme (10 s par défaut) et attend de plus en plus longtemps après une panne (15 minutes au plus, 2 minutes pour la première source), sans ralentir les autres.
+- **`corescope`** : une instance CoreScope (`url`, `page_size`, `api_key_env`, `gap_s`, `interval_s`, `timeout_s`, `observers`, `seed_nodes`), lue par `collect`, `run` et `live`. Pendant la collecte continue, chaque source a son propre rythme (5 minutes par défaut) et attend de plus en plus longtemps après une panne (15 minutes au plus, 2 minutes pour la première source), sans ralentir les autres. `gap_s` est le repos minimal entre deux requêtes (60 s par défaut, à baisser seulement pour votre propre serveur). `api_key_env` nomme la variable d'environnement qui contient la clé, envoyée dans l'en-tête `X-API-Key`. `observers` et `seed_nodes` à `false` se passent des deux annuaires. Après un refus (401 ou 403), rien n'est demandé pendant une heure.
 - **`mqtt`** : un broker `meshcoretomqtt`, lu par `live` seulement (`host`, `port`, `tls`, `websocket_path`, `topics`, `username` ou `username_env`, `password_env`). Le mot de passe vient toujours d'une variable d'environnement ; si elle est vide, la source est laissée de côté et le journal le dit. La clé publique du sujet dit qui a entendu le paquet, jamais le contenu du message. Une horloge d'observateur fausse est remplacée par l'heure d'arrivée. Les radios du pilote « Observateurs privés » sont écartées.
 - **`meshcore_map`** : la carte publique MeshCore, lue par `map-sync`. Lancez cette commande une fois par jour, pas plus : le fichier pèse 20 Mo. Seules les annonces signées et valides de répéteurs et de salons situés en Belgique sont gardées. Le rapport liste alors dans `unheard` ceux qu'aucun observateur n'a identifiés. Un répéteur qui ne relaie qu'avec des hachages d'un octet peut y figurer alors qu'il fonctionne.
 

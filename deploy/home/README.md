@@ -129,6 +129,7 @@ sudo chown 10001 anthropic.key && sudo chmod 400 anthropic.key
 | Variable | Rôle |
 |---|---|
 | `MESHINSIGHT_POSTGRES_DSN` | Connexion à PostgreSQL. En production, TLS vérifié avec `pg-ca.crt` ([détails](../vps/README.md#base-de-données)) |
+| `MESHINSIGHT_ON8AR_KEY` | Clé donnée par l’opérateur d’ON8AR ; sans elle, ses paquets ne sont pas demandés ([conditions](../../docs/installation.md#les-conditions-don8ar)) |
 | `SPACES_ENDPOINT`, `SPACES_BUCKET`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Bucket S3 des rapports et des données de démarrage |
 | `MESHINSIGHT_MQTT_USER`, `MESHINSIGHT_MQTT_PASSWORD` | Compte de lecture sur [notre broker](#publier-le-broker-mqtt-via-cloudflare-tunnel) |
 | `MESHINSIGHT_PRIVATE_MQTT_PASSWORD` | Compte de lecture des [observateurs privés](../../docs/observateurs-prives.md) |
@@ -200,7 +201,7 @@ Chaque tâche périodique a une durée maximale, au-delà de laquelle elle est a
 - `reception` vaut `ok`, ou `stale` après deux heures sans réception ; `reception_age_seconds` donne l’âge de la dernière. La surveillance (Zabbix) doit donc suivre `reception` aussi ;
 - `hidden_nodes` vaut `failed` quand les fichiers publiés peuvent encore nommer un nœud masqué.
 
-`/admin` affiche en plus l’âge de la liste des observateurs (`observers_age_seconds`), relue toutes les 10 minutes.
+`/admin` affiche en plus l’âge de la liste des observateurs (`observers_age_seconds`), mise à jour à chaque relevé de paquets, toutes les 5 minutes.
 
 ## Vie privée et mentions légales
 

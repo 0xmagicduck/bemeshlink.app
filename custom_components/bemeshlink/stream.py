@@ -46,9 +46,9 @@ class LiveStream:
 
     @property
     def receptions_per_minute(self) -> int:
-        """The feed comes in batches, every 45 seconds or so, and replays what a lost connection missed: count by the time
+        """The feed comes in batches, every five minutes or so, and replays what a lost connection missed: count by the time
         of the packets, not by that of their arrival."""
-        return len(self._heard) if monotonic() - self._heard_at < 3 * WINDOW else 0
+        return len(self._heard) if monotonic() - self._heard_at < 7 * WINDOW else 0
 
     async def _run(self) -> None:
         wait = FIRST_WAIT

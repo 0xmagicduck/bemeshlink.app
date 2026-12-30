@@ -1,2 +1,2 @@
 """meshinsight — packet-level, observer-debiased health analytics for MeshCore meshes."""
-__version__ = "2.102.1"
+__version__ = "2.103.0"

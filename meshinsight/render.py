@@ -16,7 +16,7 @@ from pathlib import Path
 from .api import INCIDENTS_FEED, MCP_PATH, PREFIX, openapi
 from .assistant import NAME as MERLE, active as assistant_active
 from .belgium import DOMAIN, PORTAL, REGIONS
-from .config import DEFAULT_CONFIG, enabled_sources, local_broker, source_label
+from .config import DEFAULT_CONFIG, data_credits, enabled_sources, local_broker, source_label
 from .summary import declared, important_out, silent_from, verdict
 
 WEB = Path(__file__).with_name("web")
@@ -394,6 +394,13 @@ def _home_about(links, messages):
     return f'<section class="first-paint-about"><h2>{title}</h2><p>{text}</p><ul>{ways}</ul></section>'
 
 
+def _home_credits(credits, messages):
+    """Who the packets come from, as the React home says it (frontend/src/views/home: DataFrom)."""
+    links = ", ".join(f'<a href="{html.escape(c["href"])}">{html.escape(c["label"])}</a>' for c in credits)
+    said = html.escape(messages.get("Data: {0}", "Data: {0}"), quote=False)
+    return f'<p class="mb-3 text-sm">{said.replace("{0}", links)}</p>' if credits else ""
+
+
 APP = re.compile(r'<script type="module" async>(.*?)</script>', re.S)
 
 
@@ -441,8 +448,10 @@ def render(report: dict, path: str | Path, lang: str = "fr", ask: bool = False, 
     template = template_path.read_text(encoding="utf-8")
     out = _localize_template(template, messages) if messages else template
     about = _about_links(region_meta, lang)
+    credits = data_credits(s["source"] for s in m["sources"])
     shell = {
         **({"about": about} if about else {}),
+        **({"credits": credits} if credits else {}),
         "lang": lang, "brand": brand, "region": region, "links": _shell_links(region_meta, lang),
         "languages": _languages(lang, region_meta.get("code") == "be"), "apiPage": API_PAGES[lang],
         "networkLink": {"href": network_link, "label": messages.get(network_label, network_label)},
@@ -483,6 +492,7 @@ def render(report: dict, path: str | Path, lang: str = "fr", ask: bool = False, 
         "__FONTS__": fonts,
         **_home_first_paint(report, messages, lang),
         "__HOME_ABOUT__": _home_about(about, messages),
+        "__HOME_CREDITS__": _home_credits(credits, messages),
     }
     # Substitute in one pass so names and embedded assets cannot trigger a second replacement.
     out = re.sub(r"__[A-Z_]+__", lambda m: assets.get(m[0], m[0]), out)

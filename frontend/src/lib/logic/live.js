@@ -30,8 +30,8 @@ export function liveLabel(state) {
   return state.status;
 }
 
-/** The "Live" badge in the header: the feed is up and carried a reception in the last two minutes. */
-export const liveBadge = (state, now) => state.status === "online" && !!state.latest && now - state.latest <= 120;
+/** The "Live" badge in the header: the feed is up and carried a reception in the last ten minutes: the collector asks for new packets every five. */
+export const liveBadge = (state, now) => state.status === "online" && !!state.latest && now - state.latest <= 600;
 
 /** The wait before attempt n: 5 s doubling to 5 min, spread so the tabs an outage cut do not return together. */
 export const backoff = (n) => Math.min(300000, 5000 * 2 ** n) * (0.8 + 0.4 * Math.random());

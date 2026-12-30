@@ -101,6 +101,7 @@ export interface Shell {
   region: string;
   links: { href: string; label: string }[];
   about?: { href: string; label: string }[];   // the pages the national home names (render.py: _about_links)
+  credits?: { href: string; label: string }[]; // the analyzers the packets come from (config.py: data_credits)
   languages: { code: string; href: string; label: string }[];
   apiPage: string;
   networkLink: { href: string; label: string };

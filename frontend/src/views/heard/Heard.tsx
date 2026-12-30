@@ -2,7 +2,7 @@
 // lib/logic/heard.js (run under Node by tests/test_live.py). The chosen node stays in this browser
 // and in the address (#heard?node=<key>).
 // While listening, the live feed adds the node's adverts as they arrive; without it (a static copy, a
-// dropped connection) the endpoint is read again every 15 s.
+// dropped connection) the endpoint is read again every 15 s, and once a minute with it.
 import { useEffect, useRef, useState } from "react";
 import { REPORT } from "@/lib/page";
 import { advertsOf, heardPick, heardStatus, hopHolder, pathHops } from "@/lib/logic/heard.js";
@@ -63,8 +63,8 @@ export function Heard({ report = REPORT }: { report?: Report }) {
   const input = useRef<HTMLInputElement>(null);
   const live = report.nodes.filter((n) => n.status !== "retired");
 
-  async function load(node: string) {
-    setState("loading");
+  async function load(node: string, again = false) {
+    if (!again) setState("loading");
     try {
       const response = await fetch(`api/v1/heard?node=${encodeURIComponent(node)}`, { cache: "no-store" });
       if (node !== current.current) return;
@@ -123,9 +123,10 @@ export function Heard({ report = REPORT }: { report?: Report }) {
     clearInterval(timer.current);
     timer.current = setInterval(() => {
       ticks += 1;
-      if (ticks % 3 === 0 && liveNow().status !== "online" && stateNow.current !== "offline") load(node);
+      // with the feed up, once a minute all the same: a phone that left for the radio's app may have missed a round
+      if (ticks % (liveNow().status === "online" ? 12 : 3) === 0 && stateNow.current !== "offline") load(node, true);
       else setTick(ticks);
-      if (ticks >= 120) clearInterval(timer.current);
+      if (ticks >= 130) clearInterval(timer.current);
     }, 5000);
   }
 
@@ -141,8 +142,8 @@ export function Heard({ report = REPORT }: { report?: Report }) {
     unknown: () => tr("No node matches. Pick one from the list or paste the first 8 characters or more of its public key."),
     loading: () => tr`Loading the receptions of ${name}…`,
     heard: () => tr`${name} is heard. Since you sent it: ${status.observers} observers, ${status.receptions} receptions.`,
-    listening: () => tr`Listening for ${name}… Receptions usually show up within a minute.`,
-    silent: () => tr`Nothing heard from ${name} for 3 minutes. Check the radio settings in Join, then send an advert from higher up or outdoors.`,
+    listening: () => tr`Listening for ${name}… Receptions usually show up within five minutes.`,
+    silent: () => tr`Nothing heard from ${name} for 10 minutes. Check the radio settings in Join, then send an advert from higher up or outdoors.`,
     history: () => tr`${name} over the last ${DAYS} days: ${status.observers} observers, ${status.receptions} receptions. Send an advert, then press the button.`,
     none: () => tr`No advert from ${name} was heard over the last ${DAYS} days. Send one, then press the button.`,
   } as Record<string, () => string>)[status.kind];

@@ -17,7 +17,7 @@ from . import database, privacy
 from .analysis import Analyzer, backfill_sure_hours, persist, rebuild_link_memory, without_gone
 from .archive import restore, snapshot
 from .belgium import REGIONS, configure as configure_region, origin as region_origin
-from .config import enabled_sources, load_config
+from .config import enabled_sources, load_config, on_terms
 from .geo import haversine_km
 from .render import (API_PAGES, ESPTOOL, FLASH_PAGES, MAP_ASSETS, OFFICE, PHONE, PRIVACY_PAGES, SOLAR_PAGES, TROPO_PAGES, WEB, dashboard_view, pack, publish_vendor, render, render_404, render_api,
                      render_flash, render_privacy, render_solar, render_tropo)
@@ -62,20 +62,26 @@ def cmd_learn_history(args, cfg):
 
 
 def _corescopes(cfg, quiet, live=False):
-    """[(source, its config entry)] of the enabled CoreScope feeds. While live, the sources after the first
-    get one short attempt per request: they are polled in turn, and must not hold the first one back."""
+    """[(source, its config entry)] of the enabled CoreScope feeds. While live, one attempt per
+    request, and a short one after the first source: they are polled in turn, the next round is the new attempt.
+    Someone else pays for these servers: a minute of rest between two requests unless ``gap_s`` says less."""
     from .sources.corescope import CoreScopeSource
     feeds = []
     for src in enabled_sources(cfg, "corescope"):
         patient = not live or not feeds
-        limits = {key: float(src[key]) for key in ("interval_s", "timeout_s") if src.get(key) is not None}
+        limits = {key: float(src[key]) for key in ("interval_s", "timeout_s", "gap_s") if src.get(key) is not None}
         if not all(0 < v < 86400 for v in limits.values()):
-            sys.exit(f"{src['url']}: interval_s and timeout_s must be positive numbers of seconds")
+            sys.exit(f"{src['url']}: interval_s, timeout_s and gap_s must be positive numbers of seconds")
         feeds.append((CoreScopeSource(
             src["url"], name=src.get("name"), page_size=src.get("page_size", 1000), verbose=not quiet,
-            timeout=limits.get("timeout_s", 90 if patient else 15), attempts=3 if patient else 1,
-            interval_s=limits.get("interval_s")), src))
+            timeout=limits.get("timeout_s", 90 if patient else 15), attempts=1 if live else 3,
+            interval_s=limits.get("interval_s"), polite_delay=limits.get("gap_s", 60.0), api_key=_api_key(src)), src))
     return feeds
+
+
+def _api_key(src):
+    """The key of a CoreScope source from the environment; "" when the entry needs one and it is not set."""
+    return os.environ.get(src["api_key_env"], "").strip() if src.get("api_key_env") else None
 
 
 def _source_order(cfg):
@@ -91,7 +97,7 @@ def cmd_collect(args, cfg):
     st.source_order = _source_order(cfg)
     total = {}
     for cs, src in _corescopes(cfg, args.quiet):
-        tasks = [("observers", lambda: cs.sync_observers(st))]
+        tasks = [("observers", lambda: cs.sync_observers(st))] if src.get("observers", True) else []
         if src.get("seed_nodes", True) and not args.no_seed:
             tasks.append(("nodes", lambda: cs.seed_nodes(st)))
         if args.advert_backfill_hours > 0:
@@ -291,7 +297,10 @@ def cmd_backfill(args, cfg):
     start, end = iso_to_epoch(args.since), iso_to_epoch(args.until)
     if start is None or end is None or start >= end:
         sys.exit("Backfill requires ordered ISO timestamps (--since and --until)")
-    cs = CoreScopeSource(args.url, page_size=args.page_size, verbose=not args.quiet)
+    url = args.url.rstrip("/")
+    src = next((s for s in enabled_sources(cfg, "corescope") if (s.get("url") or "").rstrip("/") == url), None) or on_terms({"type": "corescope", "url": url})
+    cs = CoreScopeSource(args.url, page_size=args.page_size, verbose=not args.quiet,
+                         polite_delay=float(src.get("gap_s") or 60.0), api_key=_api_key(src))
     key = f"{cs.name}:backfill:{start}:{end}"
     st = _store(args, cfg)
     try:
@@ -323,7 +332,7 @@ def cmd_mqtt(args, cfg):
     print(f"ingested {n} packets")
 
 
-def live_collect(st, sources, interval=10.0, duration=None, log=None, overlap_min=2.0,
+def live_collect(st, sources, interval=300.0, duration=None, log=None, overlap_min=2.0,
                  retention_days=None, prune_interval=3600.0, directories=(), pending=None, streams=()):
     """Poll every source's incremental cursor until stopped: the continuous counterpart
     of cmd_collect, without advert backfill (``collect`` does that once).
@@ -342,7 +351,8 @@ def live_collect(st, sources, interval=10.0, duration=None, log=None, overlap_mi
     last_prune = time.monotonic()
     cycles = 0
     every = [getattr(cs, "interval_s", None) or interval for cs in sources]
-    wait, due = list(every), [last_prune] * len(sources)
+    # a source at rest is left for later, not waited for: the brokers' receptions are drained meanwhile
+    wait, due = list(every), [max(last_prune, getattr(cs, "free_at", 0.0)) for cs in sources]
     directory_due = [last_prune] * len(directories)
 
     def failed(label, exc):
@@ -385,7 +395,7 @@ def live_collect(st, sources, interval=10.0, duration=None, log=None, overlap_mi
             last_prune = time.monotonic()
         if deadline is not None and time.monotonic() >= deadline:
             break
-        until = min([*due, *directory_due, time.monotonic() + interval, *([deadline] if deadline is not None else [])])
+        until = min([*due, *directory_due, time.monotonic() + min(interval, 60.0), *([deadline] if deadline is not None else [])])
         if pending is None:
             time.sleep(max(0.0, until - time.monotonic()))
             continue
@@ -410,7 +420,8 @@ def cmd_live(args, cfg):
     feeds = _corescopes(cfg, args.quiet, live=True)
     directories = []
     for cs, src in feeds:
-        directories.append((f"{cs.name} observers", cs.sync_observers, OBSERVERS_EVERY_S))
+        if src.get("observers", True):
+            directories.append((f"{cs.name} observers", cs.sync_observers, OBSERVERS_EVERY_S))
         if src.get("seed_nodes", True):
             directories.append((f"{cs.name} nodes", cs.seed_nodes, NODES_EVERY_S))
     brokers = enabled_sources(cfg, "mqtt")
@@ -1015,7 +1026,7 @@ def main(argv=None):
     p.add_argument("--blocklist-db", type=Path, help="packet store holding the list of hidden nodes, for a dedicated live journal")
     p.set_defaults(fn=cmd_mqtt)
     p = sub.add_parser("live", help="collect packets continuously for the live feed (same sources as collect)")
-    p.add_argument("--interval", type=float, default=10.0, help="seconds between polls of each source (default: 10)")
+    p.add_argument("--interval", type=float, default=300.0, help="seconds between polls of each source (default: 300)")
     p.add_argument("--duration", type=float, default=None, help="seconds to run, then stop (default: forever)")
     p.set_defaults(fn=cmd_live)
     p = sub.add_parser("map-sync", help="read the public MeshCore map once (its entry in sources enabled): repeaters "

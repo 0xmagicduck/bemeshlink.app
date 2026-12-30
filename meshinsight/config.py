@@ -6,6 +6,12 @@ import json
 from pathlib import Path
 from urllib.parse import urlsplit
 
+# What the operator of the ON8AR analyzer asks of who reads it (docs/installation.md). enabled_sources imposes it on every
+# config: with our key, new packets only (neither directory), a request a minute at most, here one round every five.
+ON8AR = "analyzer.on8ar.eu"
+ON8AR_TERMS = {"api_key_env": "MESHINSIGHT_ON8AR_KEY", "observers": False, "seed_nodes": False}
+ON8AR_LEAST = {"gap_s": 60.0, "interval_s": 300.0}
+
 DEFAULT_CONFIG = {
     "region": {
         "name": "Brussels",
@@ -35,12 +41,13 @@ DEFAULT_CONFIG = {
     # node planner (planner.py): see planner.DEFAULTS for every key
     "planner": {"grid_km": 1.5, "p_link": 0.5, "companion_offset_db": -20.0, "new_node_offset_db": 0.0, "upgrade_db": 6.0,
                 "site_sigma_db": 4.0},      # spread of a site nobody measured, coverage map included
-    # packet feeds, most trusted first: "corescope" (url, seed_nodes, page_size), "mqtt" (host, port, tls,
+    # packet feeds, most trusted first: "corescope" (url, page_size, api_key_env: the variable that holds the operator's
+    # key, gap_s: least seconds between two requests, observers and seed_nodes: read its two directories too), "mqtt" (host, port, tls,
     # websocket_path, topics, username or username_env, password_env) and "meshcore_map" (repeaters announced on
     # the MeshCore map). Every entry also takes "enabled", "name", "interval_s", "timeout_s" and, for the
     # privacy page, "label", "link" and "controller". config.example.json lists the known ones, all off but ON8AR
     "sources": [
-        {"type": "corescope", "url": "https://analyzer.on8ar.eu", "seed_nodes": True},
+        {"type": "corescope", "url": "https://analyzer.on8ar.eu"},
     ],
     "node_link_template": "https://analyzer.on8ar.eu/#/nodes/{pubkey}",
     "weights": {"liveness": 20, "reliability": 15, "resilience": 15, "rf": 15, "coverage": 15, "congestion": 10, "flow": 10},
@@ -87,8 +94,15 @@ DEFAULT_CONFIG = {
 
 def enabled_sources(cfg: dict, *types: str) -> list[dict]:
     """The source entries in use, in the order of the config, of these types or of any."""
-    return [s for s in cfg.get("sources") or () if isinstance(s, dict) and s.get("enabled", True) is not False
+    return [on_terms(s) for s in cfg.get("sources") or () if isinstance(s, dict) and s.get("enabled", True) is not False
             and (not types or s.get("type") in types)]
+
+
+def on_terms(src: dict) -> dict:
+    """The entry with its operator's terms, whatever an older config says: a slower rhythm is kept, a faster one is not."""
+    if src.get("type") != "corescope" or urlsplit(src.get("url") or "").hostname != ON8AR:
+        return src
+    return {**src, **ON8AR_TERMS, **{key: max(least, float(src.get(key) or 0)) for key, least in ON8AR_LEAST.items()}}
 
 
 def source_label(src: dict) -> str:
@@ -97,6 +111,12 @@ def source_label(src: dict) -> str:
         return src.get("label") or "mqtt.bemeshlink.app"
     host = src.get("host") or urlsplit(src.get("url") or "").netloc or "map.meshcore.io"     # the only url with a default
     return src.get("label") or {"analyzer.on8ar.eu": "ON8AR", "map.meshcore.io": "MeshCore map"}.get(host, host)
+
+
+def data_credits(names) -> list[dict]:
+    """{label, href} of the analyzers among the source ``names`` of a report, for the credit on the map and the home."""
+    hosts = [name.removeprefix("corescope:") for name in names if name.startswith("corescope:")]
+    return [{"label": source_label({"host": host}), "href": f"https://{host}"} for host in dict.fromkeys(hosts)]
 
 
 def local_broker(src: dict) -> bool:

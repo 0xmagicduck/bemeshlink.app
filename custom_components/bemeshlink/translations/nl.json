@@ -44,7 +44,7 @@
         "data_description": {
           "areas": "Elk krijgt een eigen apparaat.",
           "outage_map": "Eén geo_location-entiteit per uitgevallen repeater.",
-          "live": "Verwittigt je zodra een advert van je repeaters gehoord wordt. Houdt een permanente verbinding open, en de server heeft er een beperkt aantal voor iedereen: zet dit alleen aan als je het gebruikt."
+          "live": "Verwittigt je binnen ongeveer vijf minuten wanneer een advert van je repeaters gehoord wordt. Houdt een permanente verbinding open, en de server heeft er een beperkt aantal voor iedereen: zet dit alleen aan als je het gebruikt."
         }
       }
     }

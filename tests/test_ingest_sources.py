@@ -15,7 +15,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from tests import nokey  # noqa: F401
-from meshinsight import decoder
+from meshinsight import cli, decoder
 from meshinsight.analysis import Analyzer
 from meshinsight.cli import _corescopes, _source_order, live_collect
 from meshinsight.config import DEFAULT_CONFIG, enabled_sources, source_label
@@ -266,7 +266,7 @@ class TestLiveSources(SourcesTest):
         self.assertEqual(_source_order(cfg), ["corescope:one.example", "mqtt:two.example", "corescope:three.example"])
         (one, _), (three, _) = _corescopes(cfg, True, live=True)
         self.assertEqual(_source_order({"sources": [{"type": "mqtt", "url": "x"}, {"type": "corescope", "host": "x"}]}), [])
-        self.assertEqual((one.attempts, three.attempts, three.interval_s), (3, 1, 60.0))
+        self.assertEqual((one.attempts, three.attempts, three.interval_s), (1, 1, 60.0))
 
     def test_the_example_ships_every_other_source_off(self):
         cfg = json.loads((Path(__file__).parent.parent / "config.example.json").read_text(encoding="utf-8"))
@@ -327,6 +327,98 @@ class TestCoreScopeAnswers(SourcesTest):
             self.assertEqual(self.source.sync_observers(self.store), 1)
         with patch.object(self.source, "_get", return_value={"nodes": [None, {"public_key": 4}, {"public_key": KEY, "lat": []}]}):
             self.source.seed_nodes(self.store)
+
+
+class TestCoreScopeManners(SourcesTest):
+    """What was agreed with the operator who pays for the server: our key, one request a minute at most, a no is a no."""
+
+    def setUp(self):
+        super().setUp()
+        self.now, self.asked = 1000.0, []
+        clock = patch.multiple(corescope.time, monotonic=lambda: self.now, sleep=self.sleep)
+        clock.start()
+        self.addCleanup(clock.stop)
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+    def source(self, answers, **kw):
+        def urlopen(req, timeout):
+            self.asked.append((self.now, req))
+            answer = answers.pop(0) if len(answers) > 1 else answers[0]
+            if isinstance(answer, Exception):
+                raise answer
+            return Answer(json.dumps(answer).encode())
+        opened = patch.object(corescope.urllib.request, "urlopen", urlopen)
+        opened.start()
+        self.addCleanup(opened.stop)
+        return CoreScopeSource("https://one.example", verbose=False, polite_delay=60, **kw)
+
+    def refusal(self, code, **headers):
+        return corescope.urllib.error.HTTPError("https://one.example", code, "no", headers, None)
+
+    def test_a_minute_between_any_two_requests(self):
+        page = {"packets": [{"id": 1, "raw_hex": self.packet}], "total": 3}
+        source = self.source([page, self.refusal(502), {**page, "packets": [{"id": 2}]}, {**page, "packets": [{"id": 3}]}, {"packets": [], "total": 0}])
+        source.fetch_window(self.store, 0, 10)
+        source.fetch_window(self.store, 0, 10)
+        times = [1000.0] + [at for at, _ in self.asked]      # the start counts as a request: the last process may just have asked
+        self.assertEqual(len(self.asked), 5)
+        self.assertGreaterEqual(min(b - a for a, b in zip(times, times[1:])), 60)
+
+    def test_a_refusal_stops_every_request_for_an_hour(self):
+        source = self.source([self.refusal(403)])
+        for _ in range(50):
+            with self.assertRaises(RuntimeError):
+                source.collect(self.store)
+            self.now += 60
+        self.assertEqual(len(self.asked), 1)
+        self.now += 3600
+        with self.assertRaises(RuntimeError):
+            source.sync_observers(self.store)
+        self.assertEqual(len(self.asked), 2)
+
+    def test_the_wait_the_server_asks_for_is_kept(self):
+        source = self.source([self.refusal(429, **{"Retry-After": "600"})])
+        with self.assertRaises(RuntimeError):
+            source.collect(self.store)
+        self.assertEqual(len(self.asked), 1)
+
+    def test_the_key_goes_in_a_header_and_without_it_nothing_is_asked(self):
+        source = self.source([{"packets": [], "total": 0}], api_key="secret")
+        source.collect(self.store)
+        request = self.asked[0][1]
+        self.assertEqual(request.unredirected_hdrs, {"X-api-key": "secret"})
+        self.assertNotIn("secret", request.full_url)
+        with self.assertRaisesRegex(RuntimeError, "key"):
+            self.source([{}], api_key="").collect(self.store)
+        self.assertEqual(len(self.asked), 1)
+
+    def test_the_default_source_keeps_to_the_agreement(self):
+        with patch.dict("os.environ", {"MESHINSIGHT_ON8AR_KEY": ""}):
+            [(source, entry)] = _corescopes(DEFAULT_CONFIG, True, live=True)
+        self.assertEqual((source.api_key, source.delay, entry["observers"], entry["seed_nodes"]), ("", 60.0, False, False))
+        old = {"sources": [{"type": "corescope", "url": "https://analyzer.on8ar.eu/", "seed_nodes": True, "interval_s": 10, "gap_s": 1}]}
+        with patch.dict("os.environ", {"MESHINSIGHT_ON8AR_KEY": "k"}):
+            [(source, entry)] = _corescopes(old, True, live=True)        # an entry written before the terms
+        self.assertEqual((source.api_key, source.delay, source.interval_s, entry["observers"], entry["seed_nodes"]), ("k", 60.0, 300.0, False, False))
+        with patch.object(cli, "live_collect") as live, patch.object(cli, "_store"):
+            cli.main(["--quiet", "live"])
+        self.assertEqual((live.call_args.kwargs["directories"], live.call_args.kwargs["interval"]), ([], 300.0))
+
+    def test_a_catch_up_cut_short_goes_on_where_it_was(self):
+        source = self.source([{"packets": [], "total": 0}, self.refusal(403)])
+        start = time.time() - 20 * 3600
+        self.store.set_cursor(source.name + ":packets", str(start))
+        with self.assertRaises(RuntimeError):
+            source.collect(self.store, overlap_min=0)
+        self.assertAlmostEqual(float(self.store.get_cursor(source.name + ":packets")), start + 6 * 3600, delta=1)
+
+    def test_packets_name_their_observers(self):
+        heard = {"id": 5, "observer_id": KEY, "observer_name": "Toit", "observer_iata": "BRU", "timestamp": "2027-01-15T08:00:00Z"}
+        source = self.source([{"packets": [{"raw_hex": self.packet, "observation_count": 1, "observations": [heard]}], "total": 1}])
+        source.collect(self.store)
+        self.assertEqual(tuple(self.store.conn.execute("SELECT id, name, iata FROM observers").fetchone()), (KEY.lower(), "Toit", "BRU"))
 
 
 class TestMeshcoreMap(SourcesTest):

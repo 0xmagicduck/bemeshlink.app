@@ -44,7 +44,7 @@
         "data_description": {
           "areas": "Each one gets its own device.",
           "outage_map": "One geo_location entity for each repeater that is down.",
-          "live": "Tells you the moment an advert of your repeaters is heard. Holds a permanent connection, and the server has a limited number of them for everyone: turn it on only if you use it."
+          "live": "Tells you within about five minutes that an advert of your repeaters was heard. Holds a permanent connection, and the server has a limited number of them for everyone: turn it on only if you use it."
         }
       }
     }
