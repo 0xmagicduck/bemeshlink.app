@@ -210,10 +210,19 @@ Chaque appelant garde son chemin en Python pur, qui reste la référence : un mo
 | `api.py` | API JSON versionnée `/api/v1`, OpenAPI 3.1, MCP en HTTP, flux en direct (Server-Sent Events), abonnements Web Push, envois de wardriving. Il passe la main aux services ci-dessous. Voir [api.md](api.md) |
 | `mcp.py` | Serveur MCP en lecture seule (JSON-RPC sur stdio et HTTP Streamable sans état : outils, ressources, prompts) |
 | `discovery.py` | Ce que lisent les agents IA pour trouver l'API et le MCP : catalogues (`/.well-known/api-catalog`, `ai-catalog.json`), fiche du serveur MCP, index des guides de `web/skills/`, en-tête `Link` de l'accueil et `robots.txt` (écrits par `deploy/doks/runtime.py`) |
-| `pages.py` | Pages à partager rendues par l'API : un répéteur (`/relais/<clé>`), l'état du réseau (`/statut`), badge SVG, aperçu social PNG (`/badge/<clé>.png`, `/badge/network.png`), flux Atom des pannes |
+| `pages.py` | Pages à partager rendues par l'API : un répéteur (`/relais/<clé>`), l'état du réseau (`/statut`), comment le rejoindre (`/rejoindre`), badge SVG, aperçu social PNG (`/badge/<clé>.png`, `/badge/network.png`), flux Atom des pannes |
 | `preview.py` | L'aperçu social en 1200 × 630, dessiné avec la seule bibliothèque standard sur un fond préparé par `scripts/build_preview.py` |
 | `directory.py` | Annuaire belge (`belgium.*`), construit à partir du registre des zones ; la production ne le sert plus depuis le site national unique |
 | `s3.py` | Client S3 en bibliothèque standard (signature V4, URL présignées), pour les images partagées, les scans 3D et le calcul communautaire |
+
+### Être trouvé par les moteurs de recherche
+
+Un moteur ne voit pas les vues du tableau de bord : leur adresse est derrière un `#`, donc c'est toujours l'accueil. Ce qui doit se trouver par une recherche a sa propre page, rendue par le serveur dans les trois langues.
+
+- **Accueil.** `render.py` écrit dans le HTML une phrase qui dit ce qu'est le site et des liens vers ses pages (`_about_links`, `_home_about`) ; la vue React redessine les mêmes (`frontend/src/views/home/Home.tsx: About`). Le titre national met ce que les gens cherchent avant le nom du site.
+- **Pages à côté.** La première ligne de `web/<nom>.html` est la description. Un `<title>` facultatif la suit : il donne le titre des résultats de recherche sans changer celui de la page (`render.py: _content`).
+- **Plan du site.** `deploy/doks/runtime.py: write_caddy` écrit `sitemap.xml` ; une nouvelle page publique s'y ajoute.
+- **Noms de nœuds.** Les pages des répéteurs, les canaux et le support demandent à ne pas être indexés. Sur l'accueil et `/statut`, les listes de pannes portent `data-nosnippet`, qui garde les noms hors des extraits, pas hors de l'index. Les données brutes portent `X-Robots-Tag: noindex` (`mesh.caddy`).
 
 ### Services servis par l'API
 

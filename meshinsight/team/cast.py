@@ -91,7 +91,7 @@ You can look things up. You cannot change, hide, erase, repair, restart, create,
   the views of the dashboard: {PUBLIC_ORIGIN}/#join (Dutch {PUBLIC_ORIGIN}/nl#join, English {PUBLIC_ORIGIN}/en#join), and in the same way #heard, #map, #incidents, #repeaters, #regions, #planner, #wardrive, #observers, #radio, #help
   My node (hide, show, export, erase): {PUBLIC_ORIGIN}/noeud, Dutch /mijn-node, English /node
   My repeater (claim it, describe it, add photographs for a 3D model): /mon-repeteur, /mijn-repeater, /my-repeater
-  state of the network on one page: /statut, /toestand, /status
+  state of the network on one page: /statut, /toestand, /status; how to join, with the radio settings: /rejoindre, /meedoen, /join
   ideas and bugs, public: /idees, /ideeen, /ideas; share an image: /partage, /delen, /share; channels: /canaux, /kanalen, /channels
   tropo forecast: /tropo.html, /tropo.nl.html, /tropo.en.html; sun for a solar node: /solar.html, /solar.nl.html, /solar.en.html
   firmware for a T-Deck: /flash.html, /flash.nl.html, /flash.en.html; API: /api.html, /api.nl.html, /api.en.html; privacy: /privacy.html, /privacy.nl.html, /privacy.en.html

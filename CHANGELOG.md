@@ -4,6 +4,17 @@ Les changements notables de BeMeshLink (paquet Python `meshinsight`) sont consig
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.101.0 — Le site se trouve par une recherche
+
+Les moteurs de recherche ne voyaient de l’accueil qu’une soixantaine de mots, sans un seul lien, et les vues du tableau de bord n’ont pas d’adresse à elles. Aucun chiffre publié ne change.
+
+- **Rejoindre le réseau** (`/rejoindre`, `/meedoen`, `/join`) : une page pour qui débute, avec la fréquence et les réglages mesurés par la dernière analyse, la façon de vérifier qu’on est entendu, les commandes d’un répéteur et la règle belge des 10 % de temps d’émission.
+- **Accueil.** Il dit ce qu’est le site et mène à ses pages par de vrais liens, lisibles sans exécuter l’application. Son titre commence par ce que l’on cherche : « Carte MeshCore de Belgique ».
+- **État du réseau** (`/statut`). La page nomme MeshCore dans son titre, et le tableau par province donne aussi la probabilité moyenne qu’un habitant joigne le réseau dans la rue, y compris là où aucun répéteur n’est suivi.
+- **Résultats de recherche.** Les pages tropo, soleil, API et T-Deck ont un titre plus précis. Le plan du site passe de 27 à 36 adresses.
+- **Noms de nœuds.** Les noms des répéteurs en panne ne sont plus repris dans les extraits des moteurs, et les données brutes (`report.json`, API) demandent à ne pas être indexées.
+- **Corrections.** « Rejoindre » disait qu’un taux de codage différent rend une radio sourde : seuls la fréquence, la largeur de bande et le facteur d’étalement doivent être identiques. Merle le dit aussi. Une adresse inconnue répond par sa page dès le redémarrage du site, et une adresse tapée avec une barre finale garde ses paramètres (`/workers/?lang=nl`).
+
 ## 2.100.1 — Modal retiré, licences publiées, `--config` vérifié
 
 Les chiffres du site ne changent pas.

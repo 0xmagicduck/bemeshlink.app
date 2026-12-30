@@ -344,12 +344,31 @@ class TestPublishedAccess(unittest.TestCase):
             render(value, path, lang)
             page = path.read_text(encoding="utf-8")
             self.assertIn(f'<link rel="canonical" href="https://bemeshlink.app/{suffix}">', page)
+            self.assertEqual({link["href"] for link in shell_of(page)["languages"]}, {"/", "/nl", "/en"} - {f"/{suffix}"})
             self.assertIn(f'<meta property="og:url" content="https://bemeshlink.app/{suffix}">', page)
             for code, path_suffix in (("fr", ""), ("nl", "nl"), ("en", "en"), ("x-default", "")):
                 self.assertIn(f'<link rel="alternate" hreflang="{code}" href="https://bemeshlink.app/{path_suffix}">', page)
             self.assertEqual(shell_of(page)["networkLink"], {"href": "https://bemeshlink.app/", "label": label})
             if lang == "nl":
-                self.assertIn("<title>Mesh Belgique · Kaart en gezondheid van het MeshCore-netwerk · België</title>", page)
+                self.assertIn("<title>MeshCore-kaart van België: repeaters en dekking live · Mesh Belgique</title>", page)
+            # what a crawler reads without running the app: what the site is, and plain links to its pages
+            first = page[page.index('class="first-paint"'):page.index('<script id="report"')]
+            self.assertEqual(re.findall(r'<a href="([^"]+)"', first), [link["href"] for link in shell_of(page)["about"]])
+            self.assertIn({"fr": "/rejoindre", "nl": "/meedoen", "en": "/join"}[lang], re.findall(r'<a href="([^"]+)"', first))
+            self.assertIn("LoRa", first)
+            named = re.findall(r'<script type="application/ld\+json">(.*?)</script>', page)
+            self.assertEqual([json.loads(one) for one in named], [{"@context": "https://schema.org", "@type": "WebSite", "name": "Mesh Belgique",
+                                                                   "alternateName": "bemeshlink.app", "url": "https://bemeshlink.app/"}] if lang == "fr" else [])
+
+    def test_another_network_says_nothing_of_the_national_site(self):
+        value = report()
+        value["meta"]["sources"] = []
+        path = self.directory / "other.html"
+        render(value, path, "fr")
+        page = path.read_text(encoding="utf-8")
+        self.assertNotIn("about", shell_of(page))
+        self.assertNotIn("ld+json", page)
+        self.assertNotIn("Ce que montre ce site", page[:page.index('<script id="report"')])
 
     def test_not_found_page_is_self_contained_and_links_home(self):
         page = render_404("Mesh <Belgique>")

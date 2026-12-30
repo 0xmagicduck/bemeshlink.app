@@ -148,7 +148,34 @@ class TestPages(PagesCase):
         self.assertIn("&lt;script&gt;", page)
         self.assertNotIn("noindex", page)
         self.assertIn("België", self.get("/toestand"))
-        self.assertIn("Network status", self.get("/status"))
+        self.assertIn("<h1 class=\"page-title\">MeshCore network status</h1>", self.get("/status"))
+        self.assertRegex(page, r"content=\"Le réseau fonctionne, avec quelques problèmes\s: 2 répéteurs suivis sur 4 en service, 3 en panne\. ")
+
+    def test_the_status_page_keeps_names_out_of_search_excerpts_and_tells_the_chance_to_reach_the_network(self):
+        rep = report()
+        rep["areas"].update({"be-wlg": {"pillars": {"coverage": {"value": 15.5}}}, "be-wna": {"pillars": {"coverage": {"value": 0.0}}}})
+        rep["nodes"][2].update(lat=50.6, lon=5.5)
+        self.write(rep)
+        page = self.get("/statut")
+        self.assertEqual(page.count("Clé"), 2)                           # on the map and in the list
+        shown = re.sub(r"<(div|section) data-nosnippet>.*?</\1>", "", page, flags=re.S)
+        self.assertNotIn("Clé", shown)
+        rows = {row[0]: row[-1] for row in (re.findall(r"<td[^>]*>(?:<b>)?([^<]*)", line) for line in re.findall(r"<tr>(<td.*?)</tr>", page))}
+        self.assertEqual({name: rows.get(name) for name in ("Liège", "Namur", "Brabant flamand", "Hainaut")},
+                         {"Liège": "16\u00a0%", "Namur": "0\u00a0%", "Brabant flamand": "—", "Hainaut": None})
+
+    def test_the_guide_to_join_gives_the_settings_the_analysis_measured(self):
+        rep = report()
+        self.write(rep)
+        self.assertNotIn('<dl class="pg-figures', self.get("/rejoindre"))           # nothing measured: no figure
+        rep["meta"]["radio"] = {"preset": {"mhz": 869.618, "bw_khz": 62.5, "sf": 8, "cr": 8, "cr_share": 0.982}}
+        self.write(rep)
+        for path, lang, figures in (("/rejoindre", "fr", ("869,618 <small>MHz</small>", "62,5 <small>kHz</small>", "SF8", "CR8", "98\u00a0%")), ("/meedoen", "nl", ("869,618 <small>MHz</small>", "62,5 <small>kHz</small>", "SF8", "98%")),
+                                    ("/join", "en", ("869.618 <small>MHz</small>", "62.5 <small>kHz</small>", "SF8", "98%"))):
+            page = self.get(path)
+            for words in (f'<html lang="{lang}"', f'<link rel="canonical" href="{ORIGIN}{path}">', "set dutycycle 10", *figures):
+                self.assertIn(words, page)
+            self.assertNotIn("noindex", page)
 
     def test_the_followed_repeaters_add_up_everywhere(self):
         rep = report()
@@ -256,7 +283,7 @@ class TestPages(PagesCase):
         (self.dir / "history.json").write_text(json.dumps(history), encoding="utf-8")
         self.assertIn("5 / 9", self.get("/status"))
         self.assertNotIn("No followed repeater is down", self.get("/status"))       # it does not know
-        self.assertIn("Network status", self.get("/status"))
+        self.assertIn("MeshCore network status", self.get("/status"))
         self.assertEqual(self.feed()[1], {})
         self.assertIn("Clé", self.get("/relais/" + C))
 
@@ -387,7 +414,7 @@ class TestServed(ServedCase):
     def test_the_proxy_sends_every_route_here(self):
         caddy = (Path(__file__).parents[1] / "deploy/digitalocean/mesh.caddy").read_text(encoding="utf-8")
         routes = re.search(r"@pages path ([^\n]+)", caddy)[1].split()
-        self.assertEqual(routes, ["/relais/*", "/repeater/*", "/relay/*", "/badge/*", "/statut", "/toestand", "/status"])
+        self.assertEqual(routes, ["/relais/*", "/repeater/*", "/relay/*", "/badge/*", "/statut", "/toestand", "/status", "/rejoindre", "/meedoen", "/join"])
         for route in routes:
             self.assertTrue(Pages.is_route(route.replace("*", "x")), route)
 

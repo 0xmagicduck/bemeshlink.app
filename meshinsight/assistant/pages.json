@@ -200,7 +200,7 @@
   [
    "Radio settings used in the region",
    [
-    "With one different value, a radio hears nothing."
+    "Frequency, bandwidth and spreading factor must match exactly, or the radio hears nothing."
    ]
   ]
  ],

@@ -62,7 +62,7 @@ Only the Belgian MeshCore network, LoRa radio as it matters for it, and this sit
 Home (is the network working, what is out, the last 7 days hour by hour, replayed on the map), Incidents (three tabs: Outages; Where it gets stuck: busiest repeaters, repeaters that hold others, channel load; Between provinces), Map (State, Connect: "Can I connect here?", Weak points), Repeaters (list with filters), Provinces (per region and province), Am I heard? (receptions of one's own adverts), Join (radio settings, free prefix), Measure (wardriving), Help and method. In Expert mode also: score, Traffic, Packets, Observers, Radio, Validation, Planner (where a repeater helps most), Quality.
 
 # Vocabulary
-- MeshCore: an open protocol for text messages over LoRa radio, without internet or mobile network. Belgium uses 869.618 MHz, 62.5 kHz, SF8, CR8. All radios need exactly these values.
+- MeshCore: an open protocol for text messages over LoRa radio, without internet or mobile network. Belgium uses 869.618 MHz, 62.5 kHz, SF8, CR8. The first three must match exactly.
 - Repeater: a fixed radio, usually on a roof, that passes messages on. Room: a message board on a radio. Companion: the radio carried with a phone; it does not relay for others.
 - Observer: a receiver that forwards every packet it hears to the internet. All measurements come from them; an area with few observers is less well known.
 - Advert: signed announcement of a node's name, position and key. Flood: a message without a known route, relayed once by every repeater that hears it. Hop: one jump between two radios.

@@ -30,7 +30,7 @@ function Silent({ report, title, rows, now, past }: { report: Report; title: str
   const { openNode } = useRoute();
   return (
     // a phone and a short screen keep the first two, so that the ways on below them show without scrolling
-    <section className="max-lg:[&_li:nth-child(n+3)]:hidden lg:[@media(max-height:920px)]:[&_li:nth-child(n+3)]:hidden">
+    <section data-nosnippet className="max-lg:[&_li:nth-child(n+3)]:hidden lg:[@media(max-height:920px)]:[&_li:nth-child(n+3)]:hidden">
       <h2 className="mb-1 text-xs font-semibold text-ink-2">{title}</h2>
       <List label={title}>
         {rows.map(({ pk, since, status }) => (
@@ -88,6 +88,18 @@ function Now({ report }: { report: Report }) {
   );
 }
 
+/** What this site is and the pages beside it, on the national site, as render.py painted it (_home_about). */
+function About() {
+  if (!SHELL.about) return null;
+  return (
+    <section data-testid="home-about">
+      <h2 className="mb-1 text-xs font-semibold text-ink-2">{tr("What this site shows")}</h2>
+      <p className="text-sm text-pretty">{tr("BeMeshLink is the live map and health report of the Belgian MeshCore network, a LoRa radio mesh run by volunteers. It shows which repeaters are up, where there is radio coverage and what is down, from the packets that observers receive.")}</p>
+      <ul className="mt-1 flex flex-wrap gap-x-4">{SHELL.about.map(({ href, label }) => <li key={href}><a href={href} className={LINK}>{label}</a></li>)}</ul>
+    </section>
+  );
+}
+
 /** What to look at, and the ways on. */
 function Next({ report }: { report: Report }) {
   const out = outOf(report.nodes), now = report.meta.generated, fresh = out.filter((n) => now - fell(n) < 86400).length, stuck = stuckPairs(report)[0];
@@ -112,6 +124,7 @@ function Next({ report }: { report: Report }) {
       )}
       <Places report={report} out={out} />
       <AiNote generated={now} />
+      <About />
     </div>
   );
 }

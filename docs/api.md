@@ -179,11 +179,12 @@ Le serveur de l’API rend aussi des pages courtes, en trois langues, à envoyer
 | Adresse | Contenu |
 |---|---|
 | `/relais/<clé>` (`/repeater/` en néerlandais, `/relay/` en anglais) | Un répéteur |
-| `/statut` (`/toestand`, `/status`) | L’état du réseau |
+| `/statut` (`/toestand`, `/status`) | L’état du réseau : pannes en cours, répéteurs et chance de joindre le réseau par province |
+| `/rejoindre` (`/meedoen`, `/join`) | Comment rejoindre le réseau, avec les réglages radio mesurés par la dernière analyse |
 | `/badge/<clé>.svg?lang=fr` | L’état d’un répéteur, en image, pour un autre site (`fr`, `nl` ou `en`) |
 | `/badge/<clé>.png`, `/badge/network.png` | L’image d’aperçu d’un lien partagé |
 
-La clé peut se limiter à ses 8 premiers caractères si un seul répéteur de la région commence ainsi ; sinon la réponse est `404`. Un nœud masqué n’a pas de page. Ces pages se gardent une minute en cache, et celles des répéteurs demandent aux moteurs de recherche de ne pas les indexer.
+La clé peut se limiter à ses 8 premiers caractères si un seul répéteur de la région commence ainsi ; sinon la réponse est `404`. Un nœud masqué n’a pas de page. Ces pages se gardent une minute en cache, et celles des répéteurs demandent aux moteurs de recherche de ne pas les indexer. Les données brutes (`report.json`, `/api/v1/…`) portent la même demande dans l’en-tête `X-Robots-Tag`, posé par le proxy : elles nomment des nœuds.
 
 ```html
 <a href="https://bemeshlink.app/relais/<clé>"><img src="https://bemeshlink.app/badge/<clé>.svg?lang=fr" alt="État du répéteur"></a>

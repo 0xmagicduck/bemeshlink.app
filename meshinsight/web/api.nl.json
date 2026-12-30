@@ -1,5 +1,6 @@
 {
   "API & MCP": "API en MCP",
+  "MeshCore API: REST, OpenAPI and MCP server": "MeshCore-API: REST, OpenAPI en MCP-server",
   "Query the latest public snapshot of the MeshCore network: REST API, OpenAPI 3.1 and a read-only MCP server.": "Bevraag de laatste openbare momentopname van het MeshCore-netwerk: REST-API, OpenAPI 3.1 en een MCP-server die alleen leest.",
   "Query the latest public snapshot of this MeshCore network.": "Bevraag de laatste openbare momentopname van dit MeshCore-netwerk.",
   "Download report JSON": "Rapport downloaden (JSON)",

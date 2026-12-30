@@ -1,4 +1,5 @@
 from pathlib import Path
+import re
 import shutil
 import sqlite3
 import sys
@@ -22,7 +23,9 @@ class DoksTests(unittest.TestCase):
             caddyfile = (Path(tmp) / 'Caddyfile').read_text()
             self.assertIn('Sitemap: https://bemeshlink.app/sitemap.xml', (Path(tmp) / 'robots.txt').read_text())
             self.assertIn('<loc>https://bemeshlink.app/en</loc>', (Path(tmp) / 'sitemap.xml').read_text())
-            self.assertIn('<loc>https://bemeshlink.app/solar.nl.html</loc>', (Path(tmp) / 'sitemap.xml').read_text())
+            listed = re.findall('<loc>https://bemeshlink.app/([^<]*)</loc>', (Path(tmp) / 'sitemap.xml').read_text())
+            self.assertEqual(len(listed), len(set(listed)))
+            self.assertLessEqual({'solar.nl.html', 'statut', 'toestand', 'status', 'rejoindre', 'meedoen', 'join', 'flash.html', 'flash.nl.html', 'flash.en.html'}, set(listed))
         sites = [line for line in caddyfile.splitlines() if line.startswith('http://')]
         self.assertEqual(sites, ['http://bemeshlink.app:8780 {', 'http://mqtt.bemeshlink.app:8780 {'])
         mqtt_site = caddyfile.partition(sites[1])[2]
@@ -50,7 +53,7 @@ class DoksTests(unittest.TestCase):
             (folder / 'report.json').write_text('{"meta": {"region": {}}}')
             runtime.refresh_dashboard()
             for name in ('dashboard.json', 'dashboard.v2.json', 'index.html', 'index.nl.html', 'index.en.html', *MAP_ASSETS.values(), *OFFICE.values(), *PHONE,
-                         'vendor/three-LICENSE.txt', 'vendor/licenses.txt', 'vendor/archivo-OFL.txt', ESPTOOL, *FLASH_PAGES.values(),
+                         'vendor/three-LICENSE.txt', 'vendor/licenses.txt', 'vendor/archivo-OFL.txt', ESPTOOL, '404.html', *FLASH_PAGES.values(),
                          *SOLAR_PAGES.values(), *PRIVACY_PAGES.values()):
                 self.assertTrue((folder / name).is_file(), name)
             self.assertFalse((folder / 'tropo.html').exists())

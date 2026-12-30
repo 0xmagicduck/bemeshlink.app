@@ -1,6 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { setLanguage, type Lang } from "@/lib/i18n";
+import { SHELL } from "@/lib/page";
 import { indexReport, type Report } from "@/lib/report";
 import { RouteProvider } from "@/app/route";
 import { fullReport, strippedReport } from "@/test/fixtures";
@@ -30,6 +31,16 @@ test.each(["en", "fr"] as Lang[])("the state and the figures read as the server 
   expect(screen.getByTestId("home-sentence").textContent).toBe(paint.__HOME_SENTENCE__.replace(/<[^>]+>/g, ""));
   const outages = screen.getByRole("list", { name: lang === "fr" ? "Les pannes qui comptent le plus" : "The outages that matter most" });
   expect(within(outages).getAllByRole("button").map((b) => `<li>${/Gent Noord|Leuven Oost/.exec(b.textContent!)![0]}</li>`).join("")).toBe(paint.__HOME_FINDINGS__);
+});
+
+test("the national home says what it is and links its pages, another site does not", () => {
+  const view = show(fullReport());
+  expect(screen.queryByTestId("home-about")).toBeNull();
+  view.unmount();
+  SHELL.about = [{ href: "/join", label: "Get started with MeshCore" }];
+  show(fullReport());
+  expect(within(screen.getByTestId("home-about")).getByRole("link", { name: "Get started with MeshCore" })).toHaveAttribute("href", "/join");
+  delete SHELL.about;
 });
 
 test("the outages come with their place, and a name opens the record", async () => {

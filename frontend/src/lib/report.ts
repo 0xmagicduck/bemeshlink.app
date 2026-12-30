@@ -100,6 +100,7 @@ export interface Shell {
   brand: string;
   region: string;
   links: { href: string; label: string }[];
+  about?: { href: string; label: string }[];   // the pages the national home names (render.py: _about_links)
   languages: { code: string; href: string; label: string }[];
   apiPage: string;
   networkLink: { href: string; label: string };

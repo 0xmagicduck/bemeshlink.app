@@ -30,7 +30,7 @@ const link = "underline decoration-ink/30 underline-offset-2 hover:decoration-in
 
 export function Join({ report = REPORT }: { report?: Report }) {
   const { params } = useRoute();
-  useEffect(() => { if (params.part === "repeater") document.getElementById("bemesh-settings")?.scrollIntoView?.(); }, [params.part]);
+  useEffect(() => { const id = { repeater: "bemesh-settings", prefix: "join-prefix" }[params.part ?? ""]; if (id) document.getElementById(id)?.scrollIntoView?.(); }, [params.part]);
   const R = report.meta.radio as Radio | undefined;
   const P: Preset | null = R ? R.preset || { mhz: null, bw_khz: R.bw_khz, sf: R.sf, cr: R.cr, cr_share: null } : null;
   const freq = P?.mhz ? `${fmt(P.mhz, 3)} MHz` : "—";
@@ -72,7 +72,7 @@ export function Join({ report = REPORT }: { report?: Report }) {
         {step(2, tr("Set it up"), <>
           <p className="text-sm">{tr("Install MeshCore from its web flasher: the companion firmware for a phone, the repeater firmware for a fixed site.")}{" "}
             <a className={link} href="https://docs.meshcore.io/" target="_blank" rel="noopener noreferrer">docs.meshcore.io ↗</a></p>
-          <h3 className="mt-4 mb-2 text-sm font-semibold">{tr("Then enter these four settings, exactly")}</h3>
+          <h3 className="mt-4 mb-2 text-sm font-semibold">{tr("Then enter these four settings")}</h3>
           {P ? (
             <>
               <dl aria-label={tr("Radio settings used in the region")} className="grid grid-cols-2 gap-x-4 border-y border-grid sm:grid-cols-[1.4fr_1fr_1fr_1fr]">
@@ -85,7 +85,7 @@ export function Join({ report = REPORT }: { report?: Report }) {
               </dl>
               <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
                 <CopyButton text={line} label={tr("Copy the settings")} failed={line} />
-                <span className="text-xs text-ink-2">{tr("With one different value, a radio hears nothing.")}{P.cr_share ? " " + tr`Measured on ${pct(P.cr_share)} of the receptions in the window.` : ""}</span>
+                <span className="text-xs text-ink-2">{tr("Frequency, bandwidth and spreading factor must match exactly, or the radio hears nothing.")}{P.cr_share ? " " + tr`Measured on ${pct(P.cr_share)} of the receptions in the window.` : ""}</span>
               </p>
             </>
           ) : <p className="text-sm text-ink-2">{tr("The radio settings are not in this snapshot yet.")}</p>}

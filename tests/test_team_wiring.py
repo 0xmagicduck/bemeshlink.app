@@ -272,6 +272,9 @@ class PublishedTests(unittest.TestCase):
         mark = re.search(r"if not previous:.*?check\(host, '/support', ip, contents=b'([^']+)'\)", smoke, re.S)[1]
         for lang in S.LANGS:
             self.assertIn(mark, render_support(lang))
+        mark = re.search(r"title = b'([^']+)'", smoke)[1]       # what says that a home page is ours, or the deploy rolls back
+        self.assertIn(mark.replace("BeMeshLink", "__BRAND__"), (ROOT / "meshinsight/web/app/index.html").read_text(encoding="utf-8"))
+        self.assertIn(re.search(r"'/rejoindre', ip, contents=b'([^']+)'", smoke)[1], (ROOT / "meshinsight/web/guide.html").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

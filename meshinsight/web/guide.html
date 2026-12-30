@@ -1,0 +1,51 @@
+<meta name="description" content="Which radio to choose, the frequency and settings used in Belgium, how to check that you are heard and how to add a repeater.">
+<title>Join MeshCore in Belgium: radio, frequency and settings</title>
+<main class="pg-main" id="content">
+  <h1 class="page-title">Join the MeshCore network in Belgium</h1>
+  <p class="pg-lead">Three steps, from the box to your first message.</p>
+
+  <h2>What is MeshCore?</h2>
+  <p>MeshCore lets people write to each other by radio, without internet, a phone plan or a mobile mast. A small radio paired with your phone sends the message; repeaters on roofs pass it on, from one to the next, until it arrives.</p>
+  <p>It is free, needs no licence, and works because volunteers put up the repeaters. It carries short texts, not calls, photos or the web.</p>
+  <p class="pg-actions"><a class="pg-btn" href="__STATUS__">See the state of the network today</a></p>
+
+  <h2>1. Get a radio</h2>
+  <h3>To send messages</h3>
+  <p>A small LoRa radio for 868 MHz that MeshCore supports. It pairs with the app on your phone: this is where to start.</p>
+  <h3>To extend the mesh</h3>
+  <p>A repeater, outdoors and as high as possible. It passes on everyone’s messages, day and night.</p>
+  <p>Buy the 868 MHz version: the 915 MHz boards are for other parts of the world. The MeshCore installer lists the radios it supports.</p>
+  <p class="pg-actions"><a class="pg-btn is-primary" href="__HOME__#map?reach=1">Check that the mesh reaches you</a></p>
+
+  <h2 id="settings">2. Frequency and radio settings in Belgium</h2>
+  <p>Install MeshCore from its web flasher: the companion firmware for a phone, the repeater firmware for a fixed site.</p>
+  <p>Then pair the radio with the MeshCore app, over Bluetooth.</p>
+  <p class="pg-actions"><a class="pg-btn" href="https://flasher.meshcore.io/" target="_blank" rel="noopener">MeshCore installer ↗</a></p>
+  __SETTINGS__
+  <p>Frequency, bandwidth and spreading factor must match exactly, or the radio hears nothing. Coding rate 8 is the one in the EU/UK (Narrow) preset.</p>
+  <p>In the app, choose the preset EU/UK (Narrow). Then, in the network settings (experimental settings in older versions), set the default region scope to “be” and the path hash size to 2 bytes. Without a scope, repeaters that follow the Belgian community settings stop your messages after 4 hops.</p>
+  <p class="pg-help">Coming from the Netherlands? The preset for most of the country has spreading factor 7: switch to this one to be heard here.</p>
+
+  <h2>3. Check that you are heard</h2>
+  <p>Send an advert from the app: it announces your radio to the others. This site shows who hears it, and how well.</p>
+  <p class="pg-actions"><a class="pg-btn is-primary" href="__HOME__#heard">Am I heard?</a></p>
+
+  <h2 id="repeater">Add a repeater</h2>
+  <p>Install the repeater firmware, change the administrator password, and give it a name that says where it is: BE, the area, then a name, in at most 23 characters (an emoji counts as several). Then type the settings the Belgian community agreed on in 2026 in its command line, and reboot it. Firmware 1.16 or later.</p>
+  <pre class="pg-pre">__COMMANDS__</pre>
+  <p>Last, give it the region scope “be”, with its province below it (be-vwv, be-bru…), as the community guides explain.</p>
+  <p class="pg-actions"><a class="pg-btn" href="__HOME__#join?part=prefix">Find a free prefix for it</a><a class="pg-btn" href="__SOLAR__">Check the sun for a solar repeater</a></p>
+
+  <h2>What the law says</h2>
+  <p>No individual licence: 869.4-869.65 MHz falls under BIPT’s general authorisation for short-range devices. Limits: 500 mW radiated power (27 dBm e.r.p.) and, the simplest rule to follow, transmitting at most 10% of the time. A MeshCore repeater is set to 50% by default: the command set dutycycle 10 above corrects it.</p>
+  <p><a href="__LAW__" target="_blank" rel="noopener">BIPT: general authorisations ↗</a></p>
+
+  <h2>Go further</h2>
+  <ul>
+    <li><a href="https://docs.meshcore.io/" target="_blank" rel="noopener">MeshCore documentation (in English) ↗</a></li>
+    <li><a href="https://meshcore.radio-actief.be/" target="_blank" rel="noopener">Radio-Actief, the #BEmesh community (in Dutch) ↗</a></li>
+    <li><a href="https://www.nodenet.be/instellingen/repeater-instellingen/" target="_blank" rel="noopener">NodeNet repeater guide (in Dutch) ↗</a></li>
+    <li><a href="__FLASH__">Install MeshCore on a T-Deck</a></li>
+    <li><a href="__HOME__">Live map of the repeaters in Belgium</a></li>
+  </ul>
+</main>

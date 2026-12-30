@@ -3,6 +3,7 @@ network, an SVG badge, and an Atom feed of the outages.
 
     /relais/<key>  /repeater/<key>  /relay/<key>     a repeater, in French, Dutch or English
     /statut        /toestand        /status          the network
+    /rejoindre     /meedoen         /join            how to join it, with the radio settings measured
     /badge/<key>.svg?lang=nl                         a badge for a README or a website
     /badge/<key>.png  /badge/network.png             the picture a chat shows for a link (preview.py)
     /api/v1/incidents.atom?area=be-vbr&lang=fr       the outages worth a notice, national or per area
@@ -27,13 +28,14 @@ from .api import INCIDENTS_FEED as FEED
 from .api import APIError
 from .belgium import DOMAIN, REGIONS, leaves, outline
 from .render import HOMES as HOME
-from .render import _css, _script, followed_out, head_links
+from .render import GUIDE_PAGES, _css, _script, followed_out, head_links, render_guide
 from .render import page as in_shell
 from .preview import draw, place
 from .summary import declared, important_out, silent_from, verdict
 
 RELAY = {"fr": "/relais", "nl": "/repeater", "en": "/relay"}
 STATUS = {"fr": "/statut", "nl": "/toestand", "en": "/status"}
+GUIDE = {lang: f"/{page}" for lang, page in GUIDE_PAGES.items()}
 CLAIM = {lang: path for path, lang in repeaters.PAGES.items()}
 BADGE = "/badge"
 NETWORK = "network.png"       # /badge/network.png: the social preview of every page that is not about one repeater
@@ -113,14 +115,14 @@ CHECKS = {
 T = {
     "fr": {"week": "Les 7 derniers jours", "avail": "Disponible {} du temps mesuré.", "partly": "Disponible {} du temps mesuré ({} h sur 168).", "w0": "Aucune panne de plus de 30 minutes.", "w1": "Une panne, de {}.", "wn": "{} pannes, la plus longue de {}.",
            "wopen": "Elle dure encore.", "wlast": "La dernière dure encore.", "unknown": "Pas de mesure", "hours": "{} h", "for": "soit {}",
-           "relay": "Répéteur MeshCore", "network": "État du réseau", "silent": "Silencieux depuis {}", "heard": "Dernier signe de vie : {}",
+           "relay": "Répéteur MeshCore", "network": "État du réseau MeshCore", "silent": "Silencieux depuis {}", "heard": "Dernier signe de vie : {}",
            "days7": "Disponible sur 7 jours", "days30": "Disponible sur 30 jours", "relays": "Relais vus en 24 h", "rare": "Entendu trop rarement pour mesurer ses pannes.",
            "history": "Les 30 derniers jours", "measured": "Mesuré {} jours sur {}.", "ago30": "il y a 30 jours", "today": "aujourd’hui", "bar": "{} : {}", "nodata": "pas assez de mesures",
            "outages": "Dernières pannes", "none": "Aucune panne de plus de 30 minutes pendant les jours mesurés.", "began": "Silencieux depuis", "ended": "Entendu à nouveau", "length": "Durée", "open": "en cours",
            "why": "Que s’est-il passé ?", "cut": "Sans lui, {} répéteurs n’ont plus de chemin connu vers le réseau.", "cut1": "Sans lui, un répéteur n’a plus de chemin connu vers le réseau.",
            "sheet": "Ouvrir la fiche complète", "map": "Ouvrir la carte du réseau", "badge": "Afficher son état sur votre site", "feed": "Flux Atom des pannes",
            "note": "Calculé le {} à partir des paquets que les observateurs ont entendus. Un répéteur que personne n’écoute paraît silencieux.",
-           "share7": "Disponible {} du temps mesuré sur 7 jours", "followed": "Répéteurs suivis en service", "doubt": "Incertains", "now": "Aujourd’hui", "built": "Structure", "likely1": "{} en panne, dont une probable.", "likely": "{} en panne, dont {} probables.", "worst1": "Un répéteur important est en panne.", "worst": "{} répéteurs importants sont en panne.", "provinces": "Par province", "province": "Province", "up": "En service", "chart": "Carte : {} en service, {} en panne, {} incertains", "nowhere": "Sans position en Belgique", "unsure": "Incertain : plus calme que d’habitude, ou pas encore confirmé en panne.", "rarely": "{} autres sont entendus trop rarement pour en juger.", "here": "Sa place en Belgique", "early": "Pas encore compté comme une panne : une deuxième analyse de suite doit le trouver silencieux.", "outs": "En panne",
+           "share7": "Disponible {} du temps mesuré sur 7 jours", "followed": "Répéteurs suivis en service", "doubt": "Incertains", "now": "Aujourd’hui", "built": "Structure", "likely1": "{} en panne, dont une probable.", "likely": "{} en panne, dont {} probables.", "worst1": "Un répéteur important est en panne.", "worst": "{} répéteurs importants sont en panne.", "provinces": "Par province", "people": "Joignable en rue", "peoplenote": "Joignable en rue : la probabilité moyenne qu’un habitant joigne le réseau avec une radio portative, dehors, selon le modèle radio. L’accueil compte autre chose : les habitants qui vivent là où elle atteint 50 %.", "excerpt": "{} : {} répéteurs suivis sur {} en service, {} en panne. Pannes en cours et état du réseau MeshCore belge, province par province.", "province": "Province", "up": "En service", "chart": "Carte : {} en service, {} en panne, {} incertains", "nowhere": "Sans position en Belgique", "unsure": "Incertain : plus calme que d’habitude, ou pas encore confirmé en panne.", "rarely": "{} autres sont entendus trop rarement pour en juger.", "here": "Sa place en Belgique", "early": "Pas encore compté comme une panne : une deuxième analyse de suite doit le trouver silencieux.", "outs": "En panne",
            "openlist": "Pannes en cours", "key": "Répéteurs importants", "others": "Autres pannes",
            "opennone": "Aucun répéteur suivi n’est en panne.", "back": "Entendu à nouveau {}, après {} de silence.",
            "scores": "Aujourd’hui note les répéteurs entendus, les pannes, le temps d’antenne et le trafic. Structure note les chemins de secours, la marge radio et les habitants couverts.",
@@ -133,14 +135,14 @@ T = {
            "unsent": "Le signalement n’est pas parti. Réessayez dans une minute."},
     "nl": {"week": "De laatste 7 dagen", "avail": "Beschikbaar: {} van de gemeten tijd.", "partly": "Beschikbaar: {} van de gemeten tijd ({} van de 168 u).", "w0": "Geen storing van meer dan 30 minuten.", "w1": "Eén storing, van {}.", "wn": "{} storingen, de langste van {}.",
            "wopen": "Ze duurt nog voort.", "wlast": "De laatste duurt nog voort.", "unknown": "Geen meting", "hours": "{} u", "for": "al {}",
-           "relay": "MeshCore-repeater", "network": "Toestand van het netwerk", "silent": "Stil sinds {}", "heard": "Laatste teken van leven: {}",
+           "relay": "MeshCore-repeater", "network": "Toestand van het MeshCore-netwerk", "silent": "Stil sinds {}", "heard": "Laatste teken van leven: {}",
            "days7": "Beschikbaar over 7 dagen", "days30": "Beschikbaar over 30 dagen", "relays": "Doorgestuurd in 24 u", "rare": "Te zelden gehoord om zijn storingen te meten.",
            "history": "De laatste 30 dagen", "measured": "Gemeten op {} van de {} dagen.", "ago30": "30 dagen geleden", "today": "vandaag", "bar": "{}: {}", "nodata": "te weinig metingen",
            "outages": "Laatste storingen", "none": "Geen storing van meer dan 30 minuten op de gemeten dagen.", "began": "Stil sinds", "ended": "Opnieuw gehoord", "length": "Duur", "open": "bezig",
            "why": "Wat is er gebeurd?", "cut": "Zonder hem hebben {} repeaters geen bekend pad naar het netwerk meer.", "cut1": "Zonder hem heeft één repeater geen bekend pad naar het netwerk meer.",
            "sheet": "De volledige fiche openen", "map": "De netwerkkaart openen", "badge": "Zijn toestand op je site tonen", "feed": "Atom-feed van de storingen",
            "note": "Berekend op {} uit de pakketten die de observers hoorden. Een repeater waar niemand naar luistert, lijkt stil.",
-           "share7": "Beschikbaar: {} van de gemeten tijd over 7 dagen", "followed": "Gevolgde repeaters in dienst", "doubt": "Onzeker", "now": "Vandaag", "built": "Structuur", "likely1": "{} uitgevallen, waarvan één waarschijnlijk.", "likely": "{} uitgevallen, waarvan {} waarschijnlijk.", "worst1": "Eén belangrijke repeater is uitgevallen.", "worst": "{} belangrijke repeaters zijn uitgevallen.", "provinces": "Per provincie", "province": "Provincie", "up": "In dienst", "chart": "Kaart: {} in dienst, {} uitgevallen, {} onzeker", "nowhere": "Zonder positie in België", "unsure": "Onzeker: stiller dan gewoonlijk, of nog niet bevestigd als storing.", "rarely": "{} andere worden te zelden gehoord om erover te oordelen.", "here": "Zijn plaats in België", "early": "Nog niet als storing geteld: een tweede analyse op rij moet hem stil vinden.", "outs": "Uitgevallen",
+           "share7": "Beschikbaar: {} van de gemeten tijd over 7 dagen", "followed": "Gevolgde repeaters in dienst", "doubt": "Onzeker", "now": "Vandaag", "built": "Structuur", "likely1": "{} uitgevallen, waarvan één waarschijnlijk.", "likely": "{} uitgevallen, waarvan {} waarschijnlijk.", "worst1": "Eén belangrijke repeater is uitgevallen.", "worst": "{} belangrijke repeaters zijn uitgevallen.", "provinces": "Per provincie", "people": "Bereikbaar op straat", "peoplenote": "Bereikbaar op straat: de gemiddelde kans dat een inwoner buiten met een draagbare radio het netwerk bereikt, volgens het radiomodel. De startpagina telt iets anders: de inwoners die wonen waar die kans 50% haalt.", "excerpt": "{}: {} van de {} gevolgde repeaters in dienst, {} uitgevallen. Lopende storingen en toestand van het Belgische MeshCore-netwerk, per provincie.", "province": "Provincie", "up": "In dienst", "chart": "Kaart: {} in dienst, {} uitgevallen, {} onzeker", "nowhere": "Zonder positie in België", "unsure": "Onzeker: stiller dan gewoonlijk, of nog niet bevestigd als storing.", "rarely": "{} andere worden te zelden gehoord om erover te oordelen.", "here": "Zijn plaats in België", "early": "Nog niet als storing geteld: een tweede analyse op rij moet hem stil vinden.", "outs": "Uitgevallen",
            "openlist": "Lopende storingen", "key": "Belangrijke repeaters", "others": "Andere storingen",
            "opennone": "Geen enkele gevolgde repeater is uitgevallen.", "back": "Opnieuw gehoord {}, na {} stilte.",
            "scores": "Vandaag beoordeelt de gehoorde repeaters, de storingen, de zendtijd en het verkeer. Structuur beoordeelt de reservepaden, de radiomarge en de gedekte inwoners.",
@@ -153,14 +155,14 @@ T = {
            "unsent": "De melding is niet verstuurd. Probeer het over een minuut opnieuw."},
     "en": {"week": "The last 7 days", "avail": "Available {} of the time measured.", "partly": "Available {} of the time measured ({} of 168 h).", "w0": "No outage of more than 30 minutes.", "w1": "One outage, of {}.", "wn": "{} outages, the longest of {}.",
            "wopen": "It is not over.", "wlast": "The latest is not over.", "unknown": "Not measured", "hours": "{} h", "for": "for {}",
-           "relay": "MeshCore repeater", "network": "Network status", "silent": "Silent since {}", "heard": "Last sign of life: {}",
+           "relay": "MeshCore repeater", "network": "MeshCore network status", "silent": "Silent since {}", "heard": "Last sign of life: {}",
            "days7": "Available over 7 days", "days30": "Available over 30 days", "relays": "Relays seen in 24 h", "rare": "Heard too rarely to measure its outages.",
            "history": "The last 30 days", "measured": "Measured on {} of {} days.", "ago30": "30 days ago", "today": "today", "bar": "{}: {}", "nodata": "not enough measurements",
            "outages": "Latest outages", "none": "No outage of more than 30 minutes on the days measured.", "began": "Silent since", "ended": "Heard again", "length": "Length", "open": "still out",
            "why": "What happened?", "cut": "Without it, {} repeaters have no known path to the network left.", "cut1": "Without it, one repeater has no known path to the network left.",
            "sheet": "Open the full sheet", "map": "Open the network map", "badge": "Show its state on your site", "feed": "Atom feed of outages",
            "note": "Computed on {} from the packets the observers heard. A repeater nobody listens to looks silent.",
-           "share7": "Available {} of the time measured over 7 days", "followed": "Followed repeaters in service", "doubt": "Uncertain", "now": "Today", "built": "Structure", "likely1": "{} down, one of them likely.", "likely": "{} down, {} of them likely.", "worst1": "One important repeater is down.", "worst": "{} important repeaters are down.", "provinces": "By province", "province": "Province", "up": "In service", "chart": "Map: {} in service, {} down, {} uncertain", "nowhere": "No position in Belgium", "unsure": "Uncertain: quieter than usual, or an outage not confirmed yet.", "rarely": "{} others are heard too rarely to judge.", "here": "Where it is in Belgium", "early": "Not counted as an outage yet: a second analysis in a row has to find it silent.", "outs": "Down",
+           "share7": "Available {} of the time measured over 7 days", "followed": "Followed repeaters in service", "doubt": "Uncertain", "now": "Today", "built": "Structure", "likely1": "{} down, one of them likely.", "likely": "{} down, {} of them likely.", "worst1": "One important repeater is down.", "worst": "{} important repeaters are down.", "provinces": "By province", "people": "Reachable outdoors", "peoplenote": "Reachable outdoors: the average probability that a resident reaches the network with a handheld radio in the street, according to the radio model. The home page counts something else: the residents who live where it reaches 50%.", "excerpt": "{}: {} of {} followed repeaters in service, {} down. Current outages and the state of the Belgian MeshCore network, province by province.", "province": "Province", "up": "In service", "chart": "Map: {} in service, {} down, {} uncertain", "nowhere": "No position in Belgium", "unsure": "Uncertain: quieter than usual, or an outage not confirmed yet.", "rarely": "{} others are heard too rarely to judge.", "here": "Where it is in Belgium", "early": "Not counted as an outage yet: a second analysis in a row has to find it silent.", "outs": "Down",
            "openlist": "Outages under way", "key": "Important repeaters", "others": "Other outages",
            "opennone": "No followed repeater is down.", "back": "Heard again {}, after {} of silence.",
            "scores": "Today rates the repeaters heard, outages, airtime and traffic. Structure rates the spare paths, the radio margin and the residents covered.",
@@ -281,7 +283,7 @@ class Pages:
     @staticmethod
     def is_route(path) -> bool:
         head = "/" + path.lstrip("/").split("/", 1)[0]
-        return path == FEED or path in STATUS.values() or path != head and head in (*RELAY.values(), BADGE)
+        return path == FEED or path in (*STATUS.values(), *GUIDE.values()) or path != head and head in (*RELAY.values(), BADGE)
 
     def respond(self, path, params) -> tuple[bytes, str, str]:
         """(body, content type, Cache-Control), or an APIError. Kept until the snapshot changes, but for the owner's words."""
@@ -325,6 +327,9 @@ class Pages:
             return self.feed(report, params.get("area"), params.get("lang", "fr")), "application/atom+xml; charset=utf-8"
         if path.startswith(BADGE + "/") and path.endswith(".png"):
             return self.picture(report, target, params.get("lang", "fr")), "image/png"
+        if path in GUIDE.values():
+            preset = (report["meta"].get("radio") or {}).get("preset")
+            return render_guide(next(lang for lang, route in GUIDE.items() if path == route), preset, self.brand, self.origin).encode("utf-8"), page
         if target is None:
             return self.status(report, next(lang for lang, route in STATUS.items() if path == route)), page
         if path.startswith(BADGE + "/"):
@@ -539,15 +544,16 @@ class Pages:
         said = [*([t["likely1" if probable == 1 else "likely"].format(len(out), probable)] if probable and len(out) > 1 else []), *([t["unsure"]] if doubt else []), *([t["rarely"].format(number(rare, lang))] if (rare := s.get("repeaters_rarely_heard")) else []),
                 *([t["scores"]] if score is not None and built is not None else [])]
         figure = lambda label, value, state="": f'<div><dt>{mark(state) if state else ""}{label}</dt><dd>{value}</dd></div>'
-        body = [f'<div class="rl-net"><div><p class="rl-kind">MeshCore · {esc(place_name)}</p><h1 class="page-title">{t["network"]}</h1>'
+        body = [f'<div class="rl-net"><div><p class="rl-kind">{esc(place_name)}</p><h1 class="page-title">{t["network"]}</h1>'
                 f'<section class="rl-now"><p class="rl-state">{mark(state)}{words}</p>{lead}<p>{t["asof"].format(self._time(now, lang, tz))}</p>'
                 f'<p class="pg-actions"><a class="pg-btn is-primary" href="{HOME[lang]}">{t["map"]}</a></p></section>',
                 f'<dl class="pg-figures">{figure(t["followed"], ratio, "up")}{figure(t["outs"], len(out), "down")}'
                 f'{figure(t["doubt"], doubt, "uncertain")}{figure(t["now"], "—" if score is None else f"{score} / 100")}{figure(t["built"], f"{built} / 100") if built is not None else ""}</dl>'
                 f'<p class="pg-help">{" ".join(said)}</p></div>',
-                chart(t["chart"].format(up, len(out), doubt), f'<path class="rl-dots" d="{dots}"/>{marks}'),
+                # names off the air stay out of the excerpts of search engines, here and in the list
+                '<div data-nosnippet>' + chart(t["chart"].format(up, len(out), doubt), f'<path class="rl-dots" d="{dots}"/>{marks}') + "</div>",
                 '</div><div class="rl-net">']
-        body.append(f'<section><h2>{t["openlist"]}</h2>')
+        body.append(f'<section data-nosnippet><h2>{t["openlist"]}</h2>')
         key = {n["pk"] for n in worst}      # what the first sentence counts comes first, all of it, and says so
         others = [n for n in out if n["pk"] not in key]
         rest = others[:max(0, LISTED - len(worst))]
@@ -559,19 +565,21 @@ class Pages:
         if len(others) > len(rest):
             body.append(f'<p><a href="{HOME[lang]}#incidents">{t["more"].format(len(others) - len(rest))}</a></p>')
         body.append("</section>")
-        rows = []
+        rows, covered = [], {code: ((area.get("pillars") or {}).get("coverage") or {}).get("value") for code, area in (report.get("areas") or {}).items()}
         for code in [*leaves("be"), None]:         # None: so that the table adds up to the figures above
             up_, unsure_, out_ = (sum((n.get("area") or None) == code for n in group) for group in (well, unsure, out))
-            if total := up_ + unsure_ + out_:
-                rows.append(f'<tr><td>{esc(area_name(code, lang) or t["nowhere"])}</td><td class="is-number">{up_} / {total}</td><td class="is-number">{f"<b>{out_}</b>" if out_ else 0}</td><td class="is-number">{unsure_}</td></tr>')
+            if (total := up_ + unsure_ + out_) or covered.get(code) is not None:      # a province without a repeater says so
+                rows.append(f'<tr><td>{esc(area_name(code, lang) or t["nowhere"])}</td><td class="is-number">{f"{up_} / {total}" if total else 0}</td><td class="is-number">{f"<b>{out_}</b>" if out_ else 0}</td><td class="is-number">{unsure_}</td>'
+                            f'<td class="is-number">{percent(None if (people := covered.get(code)) is None else people / 100, lang)}</td></tr>')
         if rows:
-            body.append(f'<section><h2>{t["provinces"]}</h2><table class="pg-table"><thead><tr><th scope="col">{t["province"]}</th>'
-                        f'<th scope="col" class="is-number">{t["up"]}</th><th scope="col" class="is-number">{t["outs"]}</th><th scope="col" class="is-number">{t["doubt"]}</th></tr></thead><tbody>{"".join(rows)}</tbody></table></section>')
+            body.append(f'<section><h2>{t["provinces"]}</h2><div class="pg-scroll"><table class="pg-table"><thead><tr><th scope="col">{t["province"]}</th>'
+                        f'<th scope="col" class="is-number">{t["up"]}</th><th scope="col" class="is-number">{t["outs"]}</th><th scope="col" class="is-number">{t["doubt"]}</th>'
+                        f'<th scope="col" class="is-number">{t["people"]}</th></tr></thead><tbody>{"".join(rows)}</tbody></table></div><p class="pg-help">{t["peoplenote"]}</p></section>')
         body.append("</div>")
         feed = self._feed_url(None, lang)
         body.append(f'<p class="rl-feed"><a href="{html.escape(feed)}">{t["feed"]}</a></p>'
                     f'<p class="pg-help">{t["note"].format(self._time(now, lang, tz))}</p>')
-        described = f'{words} · {t["followed"]} : {ratio}' if lang == "fr" else f'{words} · {t["followed"]}: {ratio}'
+        described = t["excerpt"].format(words, number(up, lang), number(all_, lang), len(out))
         return self._shell(lang, f'{t["network"]} · {place_name}', described, "".join(body), STATUS, feed)
 
     def _out(self, n, item, now, lang, tz) -> str:

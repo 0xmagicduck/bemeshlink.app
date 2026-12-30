@@ -12,7 +12,7 @@ from meshinsight import preview
 from meshinsight.assistant.docs import corpus
 from meshinsight.pages import T, Pages, percent
 from meshinsight.channels import PAGES as CHANNEL_PAGES
-from meshinsight.render import (API_PAGES, FLASH_PAGES, PRIVACY_PAGES, SOLAR_PAGES, SUPPORT_PAGES, TROPO_PAGES, WEB, render_404, render_api, render_channels, render_community, render_feedback, render_flash, render_images,
+from meshinsight.render import (REPEATER_COMMANDS, API_PAGES, FLASH_PAGES, PRIVACY_PAGES, SOLAR_PAGES, SUPPORT_PAGES, TROPO_PAGES, WEB, render_404, render_api, render_channels, render_community, render_feedback, render_flash, render_guide, render_images,
                                 render_node, render_privacy, render_repeater, render_solar, render_support, render_tropo)
 from meshinsight.config import DEFAULT_CONFIG
 from tests import nokey
@@ -24,7 +24,7 @@ BOARDS = {"workers", "compute", "wardrive"}
 def family(lang):
     return {
         "api": render_api(lang, ORIGIN), "flash": render_flash(lang, origin=ORIGIN), "ideas": render_feedback(lang), "images": render_images(lang), "tropo": render_tropo(lang, origin=ORIGIN),
-        "solar": render_solar(lang, origin=ORIGIN),
+        "solar": render_solar(lang, origin=ORIGIN), "guide": render_guide(lang, origin=ORIGIN),
         "node": render_node(lang, DEFAULT_CONFIG, origin=ORIGIN), "repeater": render_repeater(lang, DEFAULT_CONFIG, origin=ORIGIN), "privacy": render_privacy(lang, DEFAULT_CONFIG, origin=ORIGIN),
         "workers": render_community("/workers", BOARDS, lang), "channels": render_channels(lang, origin=ORIGIN),
         "support": render_support(lang),
@@ -54,9 +54,10 @@ class TestFamily(unittest.TestCase):
                     self.assertIn(f'<a class="pg-home" href="{home}"', page)
                     self.assertIn(f'<footer class="legal-foot"><a href="{home}">', page)
         self.assertIn('<footer class="legal-foot"><a href="index.nl.html">', render_flash("nl"))      # a site without the clean paths
+        self.assertNotIn("rejoindre", render_flash("fr"))      # nor the Belgian settings
 
     def test_dutch_holds_every_string_of_the_french_page(self):
-        for name in ("api", "flash", "feedback", "images", "node", "repeater", "solar", "tropo", "channels", "support", "support-phone"):
+        for name in ("api", "flash", "guide", "feedback", "images", "node", "repeater", "solar", "tropo", "channels", "support", "support-phone"):
             french, dutch = (json.loads((WEB / f"{name}.{lang}.json").read_text(encoding="utf-8")) for lang in ("fr", "nl"))
             self.assertEqual(set(french), set(dutch), name)
         english, dutch = (json.loads((WEB / f"community.{lang}.json").read_text(encoding="utf-8")) for lang in ("en", "nl"))
@@ -64,6 +65,24 @@ class TestFamily(unittest.TestCase):
         script = (WEB / "community.js").read_text(encoding="utf-8")
         for key in re.findall(r'\bT\("((?:[^"\\]|\\.)*)"\)', script):
             self.assertIn(key, dutch)
+
+    def test_a_title_for_searches_does_not_change_the_page(self):
+        for lang, title in (("fr", "Prévision tropo LoRa 868 MHz en Belgique"), ("en", "LoRa 868 MHz tropo forecast for Belgium")):
+            page = render_tropo(lang, origin=ORIGIN)
+            self.assertIn(f"<title>{title} · BeMeshLink</title>", page)
+            self.assertEqual(page.count("<title>"), 1)
+            self.assertNotIn(title, re.sub(r"<script.*?</script>", "", page[page.index("<body>"):], flags=re.S))
+        self.assertIn("<title>Mon nœud · BeMeshLink</title>", render_node("fr", DEFAULT_CONFIG, origin=ORIGIN))      # none given: its heading
+
+    def test_the_guide_says_what_the_join_view_says(self):
+        source = (WEB.parents[1] / "frontend/src/views/join/Join.tsx").read_text(encoding="utf-8")
+        self.assertEqual(REPEATER_COMMANDS, tuple(re.findall(r'"(set [^"]+)"', source[source.index("const CLI"):source.index('.join("\\n")')])))
+        english = json.loads((WEB / "guide.fr.json").read_text(encoding="utf-8"))
+        text = (WEB / "guide.html").read_text(encoding="utf-8")
+        said = {one.strip() for one in re.findall(r">([^<>]+)<", text)} - {""}
+        self.assertEqual({one for one in said if not re.fullmatch("__[A-Z]+__", one)} - set(english), set())
+        for lang in ("nl", "fr"):
+            self.assertNotIn("What the law says", render_guide(lang, origin=ORIGIN))
 
     def test_the_community_pages_hold_no_inline_code(self):          # their CSP refuses it
         page = render_community("/workers", BOARDS, "nl")

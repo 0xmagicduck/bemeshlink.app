@@ -1,6 +1,7 @@
 {
  "overview": [
   "Overview",
+  "BeMeshLink is the live map and health report of the Belgian MeshCore network, a LoRa radio mesh run by volunteers. It shows which repeaters are up, where there is radio coverage and what is down, from the packets that observers receive.",
   "Nothing was collected during this hour: the state shown is the last one known.",
   "The way an outage is judged changed less than two weeks ago: figures from before and after do not compare.",
   "Too many hours were not collected in one of the two weeks to compare them."
@@ -77,6 +78,7 @@
   "A small LoRa radio for 868 MHz that MeshCore supports. It pairs with the app on your phone: this is where to start.",
   "A repeater, outdoors and as high as possible. It passes on everyone’s messages, day and night.",
   "Install MeshCore from its web flasher: the companion firmware for a phone, the repeater firmware for a fixed site.",
+  "Frequency, bandwidth and spreading factor must match exactly, or the radio hears nothing.",
   "Pick a name that says where the node is, so others can place it.",
   "Send an advert from the app: it announces your radio to the others. This site shows who hears it, and how well.",
   "of the region’s floods already use 2- or 3-byte path hashes.",

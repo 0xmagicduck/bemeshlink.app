@@ -1,5 +1,6 @@
 {
   "Three-day forecast of tropospheric propagation over Belgium: when the air may carry LoRa packets further than usual.": "Prévision à trois jours de la propagation troposphérique en Belgique : quand l’air peut porter les paquets LoRa plus loin que d’habitude.",
+  "LoRa 868 MHz tropo forecast for Belgium": "Prévision tropo LoRa 868 MHz en Belgique",
   "Tropo forecast": "Prévision tropo",
   "Some days the air bends radio waves back to the ground, and repeaters hear each other much further than usual. This map shows where and when the weather favours it.": "Certains jours, l’air courbe les ondes radio vers le sol et les répéteurs s’entendent bien plus loin que d’habitude. Cette carte montre où et quand la météo s’y prête.",
   "Loading the forecast…": "Chargement de la prévision…",

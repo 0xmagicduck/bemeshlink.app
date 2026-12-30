@@ -6,7 +6,7 @@
 
 **L'état réel du réseau MeshCore belge, reconstruit paquet par paquet.**
 
-[Site](https://bemeshlink.app) · [Documentation](docs/README.md) · [API](https://bemeshlink.app/api.html) · [Nouveautés](CHANGELOG.md) · [Contribuer](CONTRIBUTING.md)
+[Site](https://bemeshlink.app) ([nl](https://bemeshlink.app/nl), [en](https://bemeshlink.app/en)) · [Rejoindre le réseau](https://bemeshlink.app/rejoindre) · [Documentation](docs/README.md) · [API](https://bemeshlink.app/api.html) · [Nouveautés](CHANGELOG.md) · [Contribuer](CONTRIBUTING.md)
 
 [![CI](https://github.com/0xmagicduck/bemeshlink.app/actions/workflows/ci.yml/badge.svg)](https://github.com/0xmagicduck/bemeshlink.app/actions/workflows/ci.yml)
 [![Déploiement](https://github.com/0xmagicduck/bemeshlink.app/actions/workflows/deploy.yml/badge.svg)](https://github.com/0xmagicduck/bemeshlink.app/actions/workflows/deploy.yml)
