@@ -80,7 +80,6 @@ exec docker run "$@" --name brumesh-origin --network host --read-only \
     --env MESHINSIGHT_LOG_TIMINGS=1 \
     --env "MESHINSIGHT_PLANNER_REMOTE=${BRUMESH_HOME_PLANNER_REMOTE-worker}" \
     --env "MESHINSIGHT_STAGES_REMOTE=${BRUMESH_HOME_STAGES_REMOTE-worker}" \
-    --env "BRUMESH_MODAL_APP=${BRUMESH_HOME_MODAL_APP:-bemeshlink-analysis-2-37-0}" \
     --env BRUMESH_REHEARSAL="$rehearsal" \
     --env XDG_DATA_HOME=/tmp/caddy --env XDG_CONFIG_HOME=/tmp/caddy \
     --mount "type=bind,src=$config/config.json,dst=/etc/brumesh/config.json,readonly" \

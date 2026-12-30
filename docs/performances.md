@@ -9,7 +9,7 @@ Le cœur reste en Python standard : sans dépendance, tout fonctionne. Chaque ac
 | plusieurs cœurs | rien : jusqu’à 4 processus par défaut | chemins, planificateur et carte répartis |
 | le droit d’installer des paquets | `pip install -e '.[fast,radio-fast]'` | calcul sur tableaux et code compilé, carte plus fine |
 | une carte NVIDIA | `pip install -e '.[gpu,radio-fast]'` | cartes, planificateur et couche apprise sur la carte graphique |
-| une autre machine | [workers de confiance ou Modal](#calcul-communautaire-workers-de-confiance-et-administration) | étapes lourdes hors du serveur |
+| une autre machine | [workers de confiance](#calcul-communautaire-workers-de-confiance-et-administration) | étapes lourdes hors du serveur |
 
 Pour savoir où passe le temps, lisez `meta.timings` dans `report.json` (durée de chaque étape) et `meta.compute` (moteur utilisé), ou lancez l’analyse avec `MESHINSIGHT_LOG_TIMINGS=1`.
 
@@ -92,32 +92,11 @@ Mesures de décembre 2026 sur le serveur maison (i7 12 fils, RTX 2070 SUPER), in
 
 La couche apprise garde le même gain hors échantillon (0,020 à 0,021 nat par lien) : sur un seul jour de liens, ajouter des arbres n'apporte presque rien, c'est l'historique qui compte.
 
-## Entraînement déporté sur Modal
-
-La couche apprise peut s'entraîner sur [Modal](https://modal.com), dans un conteneur facturé à la seconde, au lieu d'occuper le serveur.
-
-1. Installez l'extra : `pip install -e '.[remote]'`, puis créez un jeton avec `modal token new`.
-2. Déployez la fonction : `modal deploy deploy/digitalocean/modal_learned.py`. Refaites-le à chaque version : une fonction d'une autre version refuse la tâche.
-3. Ajoutez `"learned": {"remote": "modal"}` à la configuration.
-
-`meshinsight/remote.py` envoie chaque entraînement (environ 3 Mo compressés : modèle radio, historique des liens, positions, grilles, liens de rue) et relit le résultat en JSON. Si le paquet `modal` ou son jeton manque, si l'appel échoue ou si la fonction déployée porte une autre version, l'entraînement se fait sur place, comme avant. Le rapport indique le moteur utilisé (`learned.remote`).
-
-Le planificateur peut suivre le même chemin avec `MESHINSIGHT_PLANNER_REMOTE=modal` : le serveur trace la carte pendant ce temps, et planifie lui-même sans réponse après 180 s. Les deux appels visent l'application `brumesh-learned`, ou celle que nomme `BRUMESH_MODAL_APP`.
-
-Mesuré sur 17 jours bruxellois (10 000 liens) :
-
-| Machine Modal | Durée | Coût par entraînement |
-|---|---|---|
-| 8 cœurs (défaut) | 69 s, avec les mêmes nombres qu'en local | environ 0,0075 $ |
-| T4 et 4 cœurs | 80 s | environ 0,0175 $ |
-
-Avec si peu de données, la carte passe son temps à lancer des noyaux, d'où les 8 cœurs par défaut. Ce déport a été ajouté quand douze instances régionales réentraînaient leur couche dans la même heure : à douze sur une carte et douze cœurs, un entraînement prenait de 750 à 1 000 s au lieu de 85 s seul.
-
 ## Calcul communautaire, workers de confiance et administration
 
 Le calcul lourd peut sortir de la machine du site (`meshinsight/compute/`). En production, le site tourne sur un VPS sans carte graphique ; le planificateur, l'entraînement et une grande part de la carte vont à des workers. Cette section dit ce que chacun peut faire. L'installation est dans [deploy/compute/README.md](../deploy/compute/README.md) (coordinateur et workers de confiance) et dans [COMMUNITY.md](../deploy/compute/COMMUNITY.md) (bénévoles et classements).
 
-Sans worker ni Modal, tout se calcule sur place, et un échec du calcul distribué laisse le dernier rapport local en service.
+Sans worker, tout se calcule sur place, et un échec du calcul distribué laisse le dernier rapport local en service.
 
 ### Tuiles de couverture bénévoles
 
@@ -144,7 +123,7 @@ Un worker marqué « de confiance » dans `/admin` reçoit aussi les tâches pri
 | `repeater-photos-v1` | La préparation des photos d’un scan 3D | Une option de l’installateur, en plus de la confiance | |
 
 - **Sans preneur** : une tâche que personne ne prend en 60 s revient au site.
-- **Chaîne de repli** : l’entraînement et le planificateur acceptent plusieurs fournisseurs dans l’ordre, par exemple `"worker,modal"` : worker de confiance d’abord, puis Modal, puis la machine du site.
+- **Repli** : après un échec ou une réponse mal formée, la machine du site fait le travail elle-même. `learned.remote` dans le rapport dit où l’entraînement a eu lieu.
 - **Même version** : un worker de confiance ne reçoit rien tant qu’il n’a pas la version du site.
 - **Partage** : la vérification des positions se partage entre tous les workers CPU de confiance et le site. Un [VPS loué](../deploy/compute/README.md#louer-un-vps-pour-soulager-le-site) sans carte graphique suffit pour ces étapes.
 - **Contrôle et nettoyage** : le site vérifie l’empreinte SHA-256 du résultat, refuse tout écart et supprime l’entrée et le résultat dès lecture. Repasser un worker en bénévole renvoie ses tâches privées en file.

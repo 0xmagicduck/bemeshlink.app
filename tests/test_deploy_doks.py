@@ -10,14 +10,14 @@ from contextlib import closing
 from unittest.mock import patch
 
 from tests import nokey
-from deploy.doks import modal_prune, runtime
+from deploy.doks import runtime
 from deploy.doks.bootstrap import state
 from meshinsight.archive import restore, snapshot
 
 
 class DoksTests(unittest.TestCase):
     def test_home_tunnel_serves_national_site_and_mqtt_host(self):
-        with tempfile.TemporaryDirectory() as tmp, patch.object(runtime, 'GENERATED', Path(tmp)):
+        with tempfile.TemporaryDirectory() as tmp, patch.multiple(runtime, GENERATED=Path(tmp), CONFIG=None):
             runtime.caddy(tunnel=True)
             caddyfile = (Path(tmp) / 'Caddyfile').read_text()
             self.assertIn('Sitemap: https://bemeshlink.app/sitemap.xml', (Path(tmp) / 'robots.txt').read_text())
@@ -35,7 +35,7 @@ class DoksTests(unittest.TestCase):
     def test_caddy_never_logs_the_request(self):
         # a visitor who leaves during the live stream is a warning, with address, URL and headers unless filtered
         for tunnel in (True, False):
-            with tempfile.TemporaryDirectory() as tmp, patch.object(runtime, 'GENERATED', Path(tmp)):
+            with tempfile.TemporaryDirectory() as tmp, patch.multiple(runtime, GENERATED=Path(tmp), CONFIG=None):
                 runtime.caddy(tunnel=tunnel)
                 options = (Path(tmp) / 'Caddyfile').read_text().partition('\n}\n')[0]
             self.assertRegex(options, r'(?s)^\{\n\tlog \{\s+format filter \{\s+wrap json\s+fields \{\s+request delete')
@@ -43,14 +43,14 @@ class DoksTests(unittest.TestCase):
     def test_restart_publishes_the_map_library_with_the_page(self):
         from meshinsight.render import ESPTOOL, FLASH_PAGES, MAP_ASSETS, OFFICE, PHONE, PRIVACY_PAGES, SOLAR_PAGES, TROPO_PAGES
         rendered = []
-        with tempfile.TemporaryDirectory() as tmp, patch.object(runtime, 'ROOT', Path(tmp)), \
+        with tempfile.TemporaryDirectory() as tmp, patch.multiple(runtime, ROOT=Path(tmp), CONFIG=None), \
                 patch('meshinsight.render.render', lambda report, path, lang='fr', ask=False, support=False: rendered.append(report) or path.write_text(lang)):
             folder = runtime.site('be')
             folder.mkdir(parents=True)
             (folder / 'report.json').write_text('{"meta": {"region": {}}}')
             runtime.refresh_dashboard()
             for name in ('dashboard.json', 'dashboard.v2.json', 'index.html', 'index.nl.html', 'index.en.html', *MAP_ASSETS.values(), *OFFICE.values(), *PHONE,
-                         'vendor/three-LICENSE.txt', ESPTOOL, *FLASH_PAGES.values(),
+                         'vendor/three-LICENSE.txt', 'vendor/licenses.txt', 'vendor/archivo-OFL.txt', ESPTOOL, *FLASH_PAGES.values(),
                          *SOLAR_PAGES.values(), *PRIVACY_PAGES.values()):
                 self.assertTrue((folder / name).is_file(), name)
             self.assertFalse((folder / 'tropo.html').exists())
@@ -67,25 +67,8 @@ class DoksTests(unittest.TestCase):
         from meshinsight import cli
         for code, port in runtime.PORTS.items():
             with patch.object(cli, 'cmd_api') as serve:
-                cli.main(runtime.api_args(code, port)[3:])
+                cli.main(runtime.api_args(code, port)[5:])      # after --config and its file, which is not here
             self.assertEqual(serve.call_args[0][0].port, port)
-
-    def test_modal_prune_keeps_recent_releases_of_each_family(self):
-        def app(i, name, created, state='deployed'):
-            return {'app_id': f'ap-{i}', 'description': name, 'state': state, 'created_at': created}
-        apps = [app(1, 'brumesh-learned-aaaaaaaaaaaa', '2026-12-01 10:00:00+00:00'),
-                app(2, 'brumesh-learned-bbbbbbbbbbbb', '2026-12-02 10:00:00+00:00'),
-                app(3, 'brumesh-learned-cccccccccccc', '2026-12-03 10:00:00+00:00'),
-                app(4, 'brumesh-learned-dddddddddddd', '2026-12-04 10:00:00+00:00', 'stopped'),
-                app(5, 'brumesh-learned', '2026-11-01 10:00:00+00:00'),
-                app(6, 'brumesh-planner-aaaaaaaaaaaa', '2026-12-01 10:00:00+00:00'),
-                app(7, 'brumesh-planner-cccccccccccc', '2026-12-03 10:00:00+00:00')]
-        # A rollback redeploys an older commit: it stays even when it is not the newest.
-        self.assertEqual(modal_prune.stale(apps, ['brumesh-learned-aaaaaaaaaaaa', 'brumesh-planner-aaaaaaaaaaaa'], 2),
-                         ['ap-2'])
-        self.assertEqual(modal_prune.stale(apps, ['brumesh-learned-cccccccccccc'], 1), ['ap-2', 'ap-1'])
-        with self.assertRaises(ValueError):
-            modal_prune.stale(apps, ['brumesh-learned-dddddddddddd'], 2)
 
     def test_state_transfer_keeps_committed_wal_and_ignores_caches(self):
         with tempfile.TemporaryDirectory() as tmp:

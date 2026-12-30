@@ -1,29 +1,21 @@
-"""The learned layer's training on Modal (https://modal.com), serverless containers billed by
-the second (CPUs or a GPU), instead of the machine that runs the analysis.
-
-Every regional instance retrains its layer once a day, all within the same hour, and a new layer
-version retrains them all at once: twelve analyses sharing one card made the learned stage 10 to
-15 times slower than alone. Sent to Modal, each training runs in its own container (8 cores by
-default, deploy/digitalocean/modal_learned.py) and the local machine keeps the maps.
+"""The heavy parts of the analysis on a trusted worker of our own (compute/offload.py), instead of the
+machine that runs the analysis: the learned layer's training, the planner and three long stages.
 
 ``fit`` pickles learn.fit's arguments (about 3 MB compressed: the radio model and its design, the
-link history, the locations, the terrain and clutter grids, the street links), calls the deployed
-function ``APP.FUNCTION`` and reads back learn.fit's result as JSON, the form the store keeps it
-in. Nothing is unpickled on this side. It returns None whenever the
-remote training cannot be used: the ``modal`` package or its token is missing, the call fails, or
-the deployed app runs another meshinsight version. The caller then trains locally, as before.
+link history, the locations, the terrain and clutter grids, the street links) and reads back its
+result as JSON, the form the store keeps it in. Nothing is unpickled on this side. It returns None
+whenever no worker can do it: none is free, the call fails, or the worker runs another meshinsight
+version. The caller then trains locally.
 
-``run_job`` is the remote side, the body of the Modal function: it lives here so that tests run it
-without Modal.
+``run_job`` is the worker's side. ``plan`` does the same for the planner, with JSON both ways.
 
 ``stage`` sends three stages of the analysis itself (STAGES: the placement check, the radio model,
-the wardriving check) to trusted workers of our own, by the same rules: pickle out, JSON back, and
-None whenever the site must compute the stage itself. The placement check, repeater by repeater, is
-shared between every such worker and the site."""
+the wardriving check) by the same rules: pickle out, JSON back, and None whenever the site must
+compute the stage itself. The placement check, repeater by repeater, is shared between every such
+worker and the site."""
 from __future__ import annotations
 
 import json
-import os
 import pickle
 import sys
 import zlib
@@ -31,8 +23,14 @@ from concurrent.futures import ThreadPoolExecutor
 
 from . import __version__
 
-APP, FUNCTION = "brumesh-learned", "fit"
-PLAN_FUNCTION = "plan_sites"
+
+def _to_worker(what: str, setting: str) -> bool:
+    """Whether ``setting`` ("worker") names the trusted workers; another name is reported and ignored."""
+    names = [name.strip() for name in setting.split(",")]
+    for name in names:
+        if name != "worker":
+            print(f"[{what}] unknown remote {name!r}", file=sys.stderr)
+    return "worker" in names
 
 
 def job(base: dict, links: list, locs: dict, geo, cfg: dict, device, pos_sd=None) -> bytes:
@@ -65,44 +63,22 @@ def read_result(raw: bytes) -> dict | None:
     return {**out["result"], "remote": {"compute": out.get("compute")}}
 
 
-def fit(base: dict, links: list, locs: dict, geo, cfg: dict, device, *, provider: str = "modal",
-        app: str | None = None, pos_sd: dict | None = None) -> dict | None:
-    """learn.fit run remotely, or None (the caller then trains locally). ``provider``: ``worker``
-    (a trusted compute worker, compute/offload.py), ``modal``, or both in order: "worker,modal"."""
-    for name in (part.strip() for part in provider.split(",")):
-        if name == "worker":
-            from .compute import offload
-            raw = offload.run("learned-fit-v1", job(base, links, locs, geo, cfg, device, pos_sd), resource="any",
-                              needs={"memory_mb": 4096}, priority=10, runtime=1200)
-            try:
-                out = read_result(raw) if raw is not None else None
-            except Exception as exc:      # a malformed result hands over to the next provider
-                print(f"[learned] worker result refused: {exc!r}", file=sys.stderr)
-                out = None
-        elif name == "modal":
-            out = _fit_modal(base, links, locs, geo, cfg, device, app, pos_sd)
-        else:
-            print(f"[learned] unknown remote {name!r}", file=sys.stderr)
-            continue
-        if out is not None:
-            out["remote"] = {**out.get("remote", {}), "provider": name}
-            return out
-    return None
-
-
-def _fit_modal(base, links, locs, geo, cfg, device, app, pos_sd=None):
-    try:
-        import modal
-    except ImportError:
-        print("[learned] remote training needs the modal package (pip install .[remote])", file=sys.stderr)
+def fit(base: dict, links: list, locs: dict, geo, cfg: dict, device, *, provider: str = "worker",
+        pos_sd: dict | None = None) -> dict | None:
+    """learn.fit on a trusted compute worker, or None (the caller then trains locally)."""
+    if not _to_worker("learned", provider):
         return None
+    from .compute import offload
+    raw = offload.run("learned-fit-v1", job(base, links, locs, geo, cfg, device, pos_sd), resource="any",
+                      needs={"memory_mb": 4096}, priority=10, runtime=1200)
     try:
-        payload = job(base, links, locs, geo, cfg, device, pos_sd)
-        raw = modal.Function.from_name(app or os.environ.get("BRUMESH_MODAL_APP", APP), FUNCTION).remote(payload)
-        return read_result(raw)
-    except Exception as exc:      # any failure of the remote side falls back to the local card
-        print(f"[learned] remote training failed: {exc!r}", file=sys.stderr)
+        out = read_result(raw) if raw is not None else None
+    except Exception as exc:      # a malformed result leaves the training to this machine
+        print(f"[learned] worker result refused: {exc!r}", file=sys.stderr)
         return None
+    if out is not None:
+        out["remote"]["provider"] = "worker"
+    return out
 
 
 def plan_job(args: dict) -> bytes:
@@ -136,14 +112,22 @@ def run_plan_job(payload: bytes) -> bytes:
     return zlib.compress(json.dumps(out, separators=(",", ":")).encode())
 
 
-def plan(args: dict, provider: str = "modal") -> tuple[dict, dict] | None:
-    """The planner on a trusted worker's or Modal's GPU (``provider``, in order: "worker,modal"),
-    or None: the caller then plans on the origin."""
-    for name in (part.strip() for part in provider.split(",")):
-        out = _plan_worker(args) if name == "worker" else _plan_modal(args) if name == "modal" else None
-        if out is not None:
-            return out
-    return None
+def plan(args: dict, provider: str = "worker") -> tuple[dict, dict] | None:
+    """The planner on a trusted worker's GPU, or None: the caller then plans on the origin."""
+    if not _to_worker("planner", provider):
+        return None
+    import time
+    from .compute import offload
+    started = time.monotonic()
+    # before the coverage tiles (30), which come at the same time and share the card
+    raw = offload.run("plan-sites-v1", plan_job(args), resource="gpu", needs=None, priority=35, runtime=300)
+    if raw is None:
+        return None
+    try:
+        return _worker_result(raw, started)
+    except Exception as exc:
+        print(f"[planner] worker result refused: {exc!r}", file=sys.stderr)
+        return None
 
 
 # The long stages of the analysis that a trusted worker can run, on its processor: a card's single
@@ -255,52 +239,16 @@ def _ask(name: str, payload: bytes) -> tuple[dict, dict] | None:
     if raw is None:
         return None
     try:
-        result, compute = _plan_result(raw, "worker", started)
+        result, compute = _worker_result(raw, started)
         return _whole_fit(result) if name == "radio" else result, compute
     except Exception as exc:
         print(f"[{name}] worker result refused: {exc!r}", file=sys.stderr)
         return None
 
 
-def _plan_result(raw: bytes, provider: str, started: float) -> tuple[dict, dict]:
+def _worker_result(raw: bytes, started: float) -> tuple[dict, dict]:
     import time
     out = json.loads(zlib.decompress(raw))
     if out.get("version") != __version__ or not isinstance(out.get("result"), dict):
         raise RuntimeError(out.get("error") or "invalid response")
-    return out["result"], {"provider": provider, "seconds": round(time.monotonic() - started, 2), **out["compute"]}
-
-
-def _plan_worker(args: dict) -> tuple[dict, dict] | None:
-    import time
-    from .compute import offload
-    started = time.monotonic()
-    # before the coverage tiles (30), which come at the same time and share the card
-    raw = offload.run("plan-sites-v1", plan_job(args), resource="gpu", needs=None, priority=35, runtime=300)
-    if raw is None:
-        return None
-    try:
-        return _plan_result(raw, "worker", started)
-    except Exception as exc:
-        print(f"[planner] worker result refused: {exc!r}", file=sys.stderr)
-        return None
-
-
-def _plan_modal(args: dict) -> tuple[dict, dict] | None:
-    """Use Modal's GPU for planning, falling back to the same planner on the origin."""
-    import time
-    started = time.monotonic()
-    call = None
-    try:
-        import modal
-        function = modal.Function.from_name(os.environ.get("BRUMESH_MODAL_APP", APP), PLAN_FUNCTION)
-        call = function.spawn(plan_job(args))
-        raw = call.get(timeout=180)
-        return _plan_result(raw, "modal", started)
-    except Exception as exc:
-        print(f"[planner] Modal unavailable: {exc!r}", file=sys.stderr)
-        if call is not None and isinstance(exc, (TimeoutError, modal.exception.TimeoutError)):
-            try:
-                call.cancel()
-            except Exception:
-                pass
-        return None
+    return out["result"], {"provider": "worker", "seconds": round(time.monotonic() - started, 2), **out["compute"]}

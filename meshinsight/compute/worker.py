@@ -112,7 +112,7 @@ def gpu_profile() -> dict:
 
 
 # Jobs whose input and result are blobs: (module, function), called with the job's bytes; the worker's
-# result is what they return. The first two, trusted-only, are the remote functions Modal runs, and the third
+# result is what they return. The first two, trusted-only, are the learned layer's training and the planner, and the third
 # the long stages of the analysis, on this machine's code version; the photos go to a trusted machine equipped for them, the last one to every worker.
 OFFLOAD = {"learned-fit-v1": ("remote", "run_job"), "plan-sites-v1": ("remote", "run_plan_job"),
            "analysis-stage-v1": ("remote", "run_stage_job"), PHOTOS: ("scans", "prepare_job"), mesh.CATEGORY: ("repeatermesh", "run_job")}

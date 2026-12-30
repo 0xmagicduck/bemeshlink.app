@@ -7,8 +7,6 @@ storageSize: 50Gi
 loadBalancer: true
 privateObservers: true
 regionalHealthMaxAgeSeconds: 10800
-modal:
-  learnedApp: brumesh-learned
 jobs:
   analysisWorkers: 2
   suspend: true

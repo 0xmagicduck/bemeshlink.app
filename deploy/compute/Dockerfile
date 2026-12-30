@@ -8,7 +8,7 @@ WORKDIR /app
 # SciPy: with Numba, the 3D models of the repeaters (repeater-mesh-v1).
 RUN pip install --no-cache-dir 'numba>=0.61,<0.64' 'scipy>=1.11,<2' || pip install --no-cache-dir 'numpy>=1.26,<3' || true
 # The learned layer's training (learned-fit-v1, trusted workers only); without it the worker does
-# not announce training. xgboost-cpu: no CUDA build, Modal measured 8 cores faster than a T4 anyway.
+# not announce training. xgboost-cpu: no CUDA build, 8 cores were measured faster than a T4 anyway.
 RUN pip install --no-cache-dir 'xgboost-cpu>=2.0,<4' || true
 # /cache: blobs (terrain, clutter, models) and the Numba cache, on a named volume so updates keep them.
 RUN mkdir -p /cache && chown 10001:10001 /cache

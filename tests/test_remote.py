@@ -1,11 +1,9 @@
-"""The learned layer's remote training (remote.py): the job round trip, the version check, a fake
-Modal client, and the analysis falling back to the local training."""
+"""The learned layer's remote training (remote.py): the job round trip, the version check, the
+worker's answers, and the analysis falling back to the local training."""
 import math
 import random
-import sys
 import json
 import tempfile
-import types
 import unittest
 import zlib
 from pathlib import Path
@@ -19,22 +17,6 @@ NOW = 1796400000.0
 def fake_fit(base, links, locs, geo, cfg=None, prior=None, device=None, pos_sd=None):
     return {"ok": True, "applied": True, "tau": base["tau"], "n_links": len(links), "cfg": cfg,
             "device": len(device or ()), "trees": {"base": 0.5, "trees": [[[-1], [0.0], [0], [-1], [-1], [1.25]]]}}
-
-
-class FakeModal(types.ModuleType):
-    """modal.Function.from_name(app, name).remote(payload), run in this process."""
-
-    def __init__(self, handler):
-        super().__init__("modal")
-        self.calls = []
-        outer = self
-
-        class Function:
-            @staticmethod
-            def from_name(app, name):
-                outer.calls.append((app, name))
-                return types.SimpleNamespace(remote=handler)
-        self.Function = Function
 
 
 class Patched:
@@ -69,35 +51,6 @@ class TestJob(unittest.TestCase):
             self.assertIsNone(remote.read_result(remote.run_job(old)))
         stale = zlib.compress(json.dumps({"version": "0.0.1", "result": {"ok": True}}).encode())
         self.assertIsNone(remote.read_result(stale))
-
-
-class TestClient(unittest.TestCase):
-    def setUp(self):
-        self.saved = sys.modules.get("modal")
-
-    def tearDown(self):
-        if self.saved is None:
-            sys.modules.pop("modal", None)
-        else:
-            sys.modules["modal"] = self.saved
-
-    def test_calls_the_deployed_function(self):
-        fake = FakeModal(remote.run_job)
-        sys.modules["modal"] = fake
-        with Patched(fit=fake_fit):
-            out = remote.fit(*TestJob.ARGS)
-        self.assertEqual(fake.calls, [(remote.APP, remote.FUNCTION)])
-        self.assertEqual(out["n_links"], 3)
-        self.assertEqual(out["device"], 1)
-
-    def test_any_failure_returns_none(self):
-        def down(payload):
-            raise ConnectionError("no route to Modal")
-        sys.modules["modal"] = FakeModal(down)
-        self.assertIsNone(remote.fit(*TestJob.ARGS))
-        sys.modules["modal"] = None          # import modal raises ImportError
-        self.assertIsNone(remote.fit(*TestJob.ARGS))
-        self.assertIsNone(remote.fit(*TestJob.ARGS, provider="elsewhere"))
 
 
 class TestPlannerJob(unittest.TestCase):
@@ -135,7 +88,7 @@ class TestAnalysisFallback(unittest.TestCase):
                     tempfile.TemporaryDirectory() as tmp:
                 st = Store(Path(tmp) / "m.db")
                 an = Analyzer.__new__(Analyzer)
-                an.cfg = {"learned": {"remote": "modal"}}
+                an.cfg = {"learned": {"remote": "worker"}}
                 an.store, an.persist_out, an.now, an.bw = st, {}, NOW, 62.5
                 link = {"tx": "a" * 64, "rx": "b" * 64, "d": 4.2, "y": [5.0] * 12, "rc": [], "att": None, "succ": None,
                         "kinds": ["obs"]}
@@ -151,10 +104,10 @@ class TestAnalysisFallback(unittest.TestCase):
         return out, bool(local)
 
     def test_the_remote_result_is_used(self):
-        out, local = self.learned({"ok": False, "reason": "remote"})
+        out, local = self.learned({"ok": False, "reason": "remote", "remote": {"provider": "worker"}})
         self.assertFalse(local)
         self.assertEqual(out["reason"], "remote")
-        self.assertEqual(out["remote"]["provider"], "modal")
+        self.assertEqual((out["remote"]["provider"], "seconds" in out["remote"]), ("worker", True))
 
     def test_a_failed_remote_trains_locally(self):
         out, local = self.learned(None)
@@ -269,36 +222,32 @@ class TestModelRegistry(unittest.TestCase):
             st.close()
 
 
-class ProviderChain(unittest.TestCase):
-    def test_worker_then_modal_then_nothing(self):
+class TrustedWorker(unittest.TestCase):
+    ARGS = ({"tau": 8.0}, [], {}, None, {}, None)
+
+    def fit(self, answer, provider="worker"):
         from unittest.mock import patch
         from meshinsight.compute import offload
-        args = ({"tau": 8.0}, [], {}, None, {}, None)
-        with patch.object(offload, "run", return_value=None) as worker, patch.dict(sys.modules, {"modal": None}), \
-                patch("sys.stderr"):
-            self.assertIsNone(remote.fit(*args, provider="worker,modal"))
-        self.assertEqual(worker.call_args.args[0], "learned-fit-v1")
-        saved = LR.fit
-        LR.fit = fake_fit
-        try:
-            done = remote.run_job(remote.job(*args))
-        finally:
-            LR.fit = saved
-        with patch.object(offload, "run", return_value=done):
-            out = remote.fit(*args, provider="worker,modal")
+        with patch.object(offload, "run", return_value=answer) as run, patch("sys.stderr"):
+            return remote.fit(*self.ARGS, provider=provider), run
+
+    def test_the_worker_s_training_or_nothing(self):
+        out, run = self.fit(None)
+        self.assertIsNone(out)
+        self.assertEqual(run.call_args.args[0], "learned-fit-v1")
+        self.assertIsNone(self.fit(b"not zlib")[0])
+        with Patched(fit=fake_fit):
+            done = remote.run_job(remote.job(*self.ARGS))
+        out, _ = self.fit(done)
         self.assertEqual((out["ok"], out["remote"]["provider"]), (True, "worker"))
+        # a configuration from before 2.100.1 still reaches the workers, and Modal alone means this machine
+        self.assertEqual(self.fit(done, "worker,modal")[0], out)
+        for name in ("modal", "elsewhere"):
+            out, run = self.fit(done, name)
+            self.assertIsNone(out)
+            run.assert_not_called()
 
-    def test_a_malformed_worker_result_hands_over_to_modal(self):
-        from unittest.mock import patch
-        from meshinsight.compute import offload
-        args = ({"tau": 8.0}, [], {}, None, {}, None)
-        with patch.object(offload, "run", return_value=b"not zlib"), \
-                patch.object(remote, "_fit_modal", return_value={"ok": True}) as modal, patch("sys.stderr"):
-            out = remote.fit(*args, provider="worker,modal")
-        modal.assert_called_once()
-        self.assertEqual(out["remote"]["provider"], "modal")
-
-    def test_planner_chain_reads_the_worker_result(self):
+    def test_the_planner_reads_the_worker_result(self):
         from unittest.mock import patch
         from meshinsight.compute import offload
         raw = zlib.compress(json.dumps({"version": __version__, "result": {"ok": True},

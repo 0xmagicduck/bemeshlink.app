@@ -1,8 +1,8 @@
-"""The site's side of a trusted-only job (the learned layer's training, the planner, a stage of the analysis): the payload
-Modal would receive goes to the private compute Space, a trusted worker runs it (worker.py,
+"""The site's side of a trusted-only job (the learned layer's training, the planner, a stage of the analysis): its payload
+goes to the private compute Space, a trusted worker runs it (worker.py,
 ``run_private``) and uploads its result there. ``run`` returns the result's bytes, checked against
 the digest the worker announced, or None whenever no trusted worker can take it in time: the
-caller then tries the next provider (Modal, then this machine), as before."""
+caller then does the work on this machine."""
 from __future__ import annotations
 
 from hashlib import sha256
@@ -14,7 +14,7 @@ import time
 
 from .store import MAX_PRIVATE, PRIVATE_PREFIX, private_kernel
 
-CLAIM_WAIT = 60          # seconds without any taker before the job is given back to the next provider
+CLAIM_WAIT = 60          # seconds without any taker before the job is given back to the caller
 POLL = 2.0
 
 

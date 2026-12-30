@@ -1,6 +1,6 @@
 # BeMeshLink sur DigitalOcean (historique)
 
-> Historique : la production n’utilise plus DigitalOcean depuis la 2.56.1 ; elle est passée sur un serveur à la maison, puis sur un VPS le 25 décembre 2026. Voir [deploy/vps/README.md](../vps/README.md) pour la production et [deploy/home/README.md](../home/README.md) pour le lanceur. Le Droplet, Terraform et les unités systemd décrits ici ne servent plus. Restent utilisés : `mesh.caddy`, `regions.py`, `spaces.py` et `check.py` (copiés dans l’image de l’origine), et l’application Modal `modal_learned.py`.
+> Historique : la production n’utilise plus DigitalOcean depuis la 2.56.1 ; elle est passée sur un serveur à la maison, puis sur un VPS le 25 décembre 2026. Voir [deploy/vps/README.md](../vps/README.md) pour la production et [deploy/home/README.md](../home/README.md) pour le lanceur. Le Droplet, Terraform et les unités systemd décrits ici ne servent plus. Restent utilisés : `mesh.caddy`, `regions.py`, `spaces.py` et `check.py` (copiés dans l’image de l’origine).
 
 Ce qui suit décrit l’ancienne installation : « la maison » et « la production » y désignent celles de l’époque.
 
@@ -85,14 +85,6 @@ Mise en service, dans cet ordre, depuis l’archive décompressée de chaque cô
 7. Bascule : `sh deploy/digitalocean/relay.sh cutover` sur le Droplet vérifie que la maison répond, arrête les services `brumesh-*` du Droplet et installe le relais.
 
 Avec une carte NVIDIA (pilote installé, `nvidia-smi -L` répond), `install.sh` en rôle `home` crée `/opt/brumesh/gpu-venv` (NumPy, SciPy, CuPy, XGBoost, environ 1,5 Go au premier passage) et fait pointer `/opt/brumesh/python3` dessus. La collecte et les instances régionales tournent sur ce lien ; ailleurs il pointe vers `/usr/bin/python3`. CuPy garde ses noyaux compilés dans `/srv/brumesh/data/cupy-cache`. Le bloc `meta.compute` de `report.json` indique le moteur utilisé (`gpu`, `cpu` ou `python`) et la carte graphique.
-
-Pour entraîner la couche apprise sur [Modal](https://modal.com) plutôt que sur le serveur (voir [Calcul : plusieurs cœurs, GPU et machines distantes](../../docs/performances.md)) :
-
-1. Créez un jeton Modal, de préférence celui d'un utilisateur de service, et écrivez-le dans `/etc/brumesh/modal.env` (root, 0600 : systemd le lit avant de changer d'utilisateur), sous la forme `MODAL_TOKEN_ID=…` puis `MODAL_TOKEN_SECRET=…`.
-2. Réinstallez la version. Quand ce fichier existe, `install.sh` installe `modal` dans `/opt/brumesh/gpu-venv` et déploie `deploy/digitalocean/modal_learned.py` (application `brumesh-learned`, 8 cœurs) avec le code de la version : la fonction refuse les travaux d'une autre version. Un déploiement raté renvoie seulement l'entraînement sur le serveur.
-3. Ajoutez `"learned": {"remote": "modal"}` à `/etc/brumesh/config.json`. La collecte et les instances régionales chargent le jeton (`EnvironmentFile=-/etc/brumesh/modal.env`).
-
-Le bloc `learned.remote` de `report.json` donne la durée de l'appel et le moteur distant. Un échec laisse une ligne `[learned] remote training …` dans le journal de l'unité. Les données d'entraînement quittent alors le serveur pour Modal, y compris les positions des découvertes MeshMapper. Les quatorze instances, à un entraînement par jour, représentent environ 4 $ par mois sur 8 cœurs.
 
 Pour administrer le serveur maison à distance : `ssh -J root@<IP du Droplet> ops@10.77.0.2`. Si la maison ne répond plus, le relais renvoie une page 503. Pour revenir sur le Droplet, réinstallez une version avec `install.sh` sans `BRUMESH_ROLE`, réactivez les minuteries et rapatriez les données par le tunnel.
 

@@ -86,7 +86,7 @@ Sur chaque machine, le job :
 
 Si une étape échoue, il remet l’image précédente en service, la contrôle à son tour et le workflow reste rouge : le nouveau commit reste à corriger. S’il réussit, il supprime les anciennes images `bemeshlink-home` et garde les trois plus récentes pour un retour arrière.
 
-À configurer : installer le runner sous l’utilisateur qui possède `~/.local/share/brumesh-home` et qui peut utiliser Docker, avec les libellés `self-hosted`, `linux` et celui de la machine, puis créer l’environnement GitHub `production`. Aucun secret GitHub n’est nécessaire, les identifiants restent dans `runtime.env`. Le déploiement ne lance pas `modal deploy` : les applications Modal restent [déployées à la main](#modal-en-option).
+À configurer : installer le runner sous l’utilisateur qui possède `~/.local/share/brumesh-home` et qui peut utiliser Docker, avec les libellés `self-hosted`, `linux` et celui de la machine, puis créer l’environnement GitHub `production`. Aucun secret GitHub n’est nécessaire, les identifiants restent dans `runtime.env`.
 
 ## Fichiers de configuration
 
@@ -143,7 +143,6 @@ sudo chown 10001 anthropic.key && sudo chmod 400 anthropic.key
 | `BEMESH_FEEDBACK`, `BEMESH_FEEDBACK_ADMIN_TOKEN` | [Idées et bugs](#page--idées-et-bugs-) |
 | `BEMESH_IMAGES`, `BEMESH_IMAGES_S3_*` | [Partager une image](#page--partager-une-image-) |
 | `BEMESH_SCAN_S3_*` | [Scans 3D](#scans-3d) |
-| `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET` | [Modal](#modal-en-option), s’il sert |
 
 Une source MQTT de `config.json` nomme elle-même les variables de son compte (`username_env`, `password_env`) : ajoutez-les au même fichier.
 
@@ -159,7 +158,6 @@ Elles se donnent sur la ligne de commande qui lance `start.sh`, pas dans `runtim
 | `BRUMESH_HOME_GPU` | `0` : démarrer sans carte graphique (la production) | `1` |
 | `BRUMESH_HOME_PLANNER_REMOTE` | Où part le planificateur | `worker` |
 | `BRUMESH_HOME_STAGES_REMOTE` | Où partent trois étapes de l’analyse | `worker` |
-| `BRUMESH_HOME_MODAL_APP` | Nom de l’application Modal | à donner si Modal sert |
 
 ### Quand l’API tourne sans `start.sh`
 
@@ -173,16 +171,6 @@ Le calcul national utilise les processeurs logiques de l’hôte et, s’il y en
 - **Trois étapes de l’analyse** (vérification des positions, modèle radio, vérification du wardriving) partent de même vers un worker de confiance d’au moins 5 120 Mio et 4 cœurs, sans carte graphique ([louer un VPS](../compute/README.md#louer-un-vps-pour-soulager-le-site)). `BRUMESH_HOME_STAGES_REMOTE=` les garde sur le serveur.
 
 Dans `report.json`, `meta.compute.stages` nomme celles faites ailleurs, `meta.compute.planner` indique le moteur distant, et les durées de `meta.timings` se recouvrent : leur somme dépasse `meta.compute_s`.
-
-### Modal, en option
-
-`BRUMESH_HOME_PLANNER_REMOTE=worker,modal` ajoute Modal entre le worker et le serveur. L’application Modal doit alors tourner la même version que le site, sinon elle refuse chaque tâche tout en étant facturée. Elle se déploie à la main, une par version (`<version>` : la version du paquet, points remplacés par des tirets) :
-
-```sh
-BRUMESH_MODAL_APP=bemeshlink-analysis-<version> modal deploy deploy/digitalocean/modal_learned.py
-```
-
-L’origine l’appelle sous le nom donné par `BRUMESH_HOME_MODAL_APP` dans l’environnement qui lance `start.sh`. Donnez-le toujours : la valeur par défaut de `start.sh` nomme une version ancienne.
 
 ## Surveillance des processus
 
@@ -227,7 +215,7 @@ Ce que seul le propriétaire sait se remplit une fois dans la clé `legal` de `c
 | `address` | Adresse postale |
 | `company_number` | Numéro d’entreprise BCE/KBO, qui sert aussi de numéro de TVA, s’il existe ; rien ne s’affiche s’il est vide |
 | `log_retention` | Durée de conservation du journal de l’hôte, par exemple `"30 jours"` |
-| `transfers` | Garanties des transferts hors de l’UE : Cloudflare, Modal, Hugging Face, GitHub |
+| `transfers` | Garanties des transferts hors de l’UE : Cloudflare, Hugging Face, GitHub |
 
 `log_retention` et `transfers` acceptent aussi un objet par langue `{"fr": …, "nl": …, "en": …}`.
 

@@ -1865,13 +1865,12 @@ class Analyzer:
             pos_sd = self._position_sd(o.get("position_sd_km"))
             out = None
             if o.get("remote"):
-                # in a Modal container (remote.py); None when it cannot be used: then here
+                # on a trusted worker (remote.py); None when none can do it: then here
                 from . import remote
                 t0 = time.time()
                 out = remote.fit(base, links, locs, geo, opts, device, provider=o["remote"], pos_sd=pos_sd)
                 if out is not None:
-                    out["remote"] = {**out.get("remote", {}), "provider": out.get("remote", {}).get("provider", o["remote"]),
-                                     "seconds": round(time.time() - t0, 1)}
+                    out["remote"] = {**out["remote"], "seconds": round(time.time() - t0, 1)}
             if out is None:
                 out = LR.fit(base, links, locs, geo, opts, device=device, pos_sd=pos_sd)
         except Exception as exc:    # a learning failure falls back to the physical model, never takes the run down
@@ -2207,7 +2206,7 @@ class Analyzer:
         return plan
 
     def _planner_beside_coverage(self, live, topo, provider):
-        """The planner on ``provider`` ("worker", "modal" or "worker,modal") while this machine draws the coverage
+        """The planner on ``provider`` ("worker") while this machine draws the coverage
         map, which reads of a plan only what is known before (planner.header). Then self.plan holds the whole plan."""
         from . import remote
         args = self._planner_args(live, topo)

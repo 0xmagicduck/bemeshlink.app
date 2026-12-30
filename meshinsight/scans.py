@@ -358,7 +358,7 @@ class Scans:
 def child(verb, folder: Path, *args, cancelled=lambda: False) -> dict | None:
     """Run scanprep.py beside this process: pictures from strangers, gigabytes of memory and native code stay out of it.
     None when it died, took too long or was ``cancelled()``. What stops this process stops it too."""
-    keep = {name: value for name, value in environ.items() if not name.startswith(("MESHINSIGHT_", "BEMESH_", "AWS_", "MODAL_"))}
+    keep = {name: value for name, value in environ.items() if not name.startswith(("MESHINSIGHT_", "BEMESH_", "AWS_"))}
     keep |= {"OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1"}      # as in the site's image: one per core of the host would pass a worker's limit
     until = time.monotonic() + LIMITS[verb]
     with subprocess.Popen([sys.executable, "-m", "meshinsight.scanprep", verb, str(folder), *map(str, args)], env=keep) as ended:

@@ -63,8 +63,8 @@ Un worker marqué « de confiance » dans `/admin` reçoit aussi les tâches pri
 
 | Tâche | Ce que le worker doit avoir | Durée maximale | Ce qui l’active côté site |
 | --- | --- | ---: | --- |
-| Entraînement de la couche apprise | NumPy et XGBoost (dans les images depuis la 2.53.2), 4 096 Mio | 20 min | `learned.remote` avec `worker` dans la configuration, par exemple `"worker,modal"` |
-| Planificateur | une carte graphique | 5 min | `MESHINSIGHT_PLANNER_REMOTE=worker` ou `worker,modal` |
+| Entraînement de la couche apprise | NumPy et XGBoost (dans les images depuis la 2.53.2), 4 096 Mio | 20 min | `"learned": {"remote": "worker"}` dans la configuration |
+| Planificateur | une carte graphique | 5 min | `MESHINSIGHT_PLANNER_REMOTE=worker` |
 | Étapes de l’analyse, depuis la 2.97.0 | processeur seul, 5 120 Mio et 4 cœurs prêtés | 10 min | `MESHINSIGHT_STAGES_REMOTE=worker` |
 
 Le lanceur de production (`deploy/home/start.sh`) met les deux variables à `worker`. `BRUMESH_HOME_PLANNER_REMOTE` et `BRUMESH_HOME_STAGES_REMOTE` les remplacent.

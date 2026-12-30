@@ -153,6 +153,24 @@ class PageOrderTest(unittest.TestCase):
         self.assertIn("nodes", first["view"])
         self.assertIn("delivery", late)
 
+    def test_a_config_that_is_not_there_stops_the_command(self):
+        with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stderr(io.StringIO()) as said, self.assertRaises(SystemExit):
+            main(["--config", f"{directory}/confg.json", "--db", f"{directory}/mesh.db", "status"])
+        self.assertIn("confg.json", said.getvalue())
+
+    def test_the_licences_of_what_the_page_holds_are_published(self):
+        with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()):
+            main(["--quiet", "--db", f"{directory}/mesh.db", "analyze", "--out", directory])
+            vendor, page = Path(directory) / "vendor", (Path(directory) / "privacy.html").read_text(encoding="utf-8")
+            notices = (vendor / "licenses.txt").read_text(encoding="utf-8")
+            for package in ("react", "@radix-ui/react-dialog", "@tanstack/table-core", "lucide-react"):      # the build lists them all (vite.config.ts)
+                self.assertRegex(notices, rf"(?m)^## {package} - ")
+            for name in ("three", "maplibre", "pmtiles", "esptool-js"):
+                self.assertTrue((vendor / f"{name}-LICENSE.txt").is_file(), name)
+        self.assertIn('href="vendor/licenses.txt"', page)
+        self.assertNotIn("Modal", page)
+        self.assertIn("Kontur Population", page)
+
     def test_the_3d_map_looks_for_scans_only_where_both_settings_are_on(self):
         with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()):
             folder = Path(directory)

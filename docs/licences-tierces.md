@@ -18,24 +18,11 @@ Le code de BeMeshLink est sous [licence MIT](../LICENSE). Il embarque aussi des 
 
 ### Compilées dans le tableau de bord
 
-Ces paquets npm sont fondus dans `meshinsight/web/app/index.html` par la construction de `frontend/`. Versions et licences viennent de `frontend/package-lock.json`.
+Les paquets npm de `frontend/` sont fondus dans `meshinsight/web/app/index.html`. La construction écrit leur liste, leurs versions et leurs notices dans [`meshinsight/web/app/licenses.txt`](../meshinsight/web/app/licenses.txt) : React, Radix, Floating UI, TanStack, Motion, cmdk et d'autres sous licence MIT, lucide-react sous ISC, class-variance-authority sous Apache-2.0, tslib sous 0BSD. La feuille de style vient de Tailwind CSS, licence MIT.
 
-| Paquet | Usage | Licence |
-|---|---|---|
-| react, react-dom 19.3.1, scheduler 0.28.0 | interface | MIT |
-| radix-ui 1.9.1 et `@radix-ui/*` | menus, panneaux, onglets, dialogues | MIT |
-| `@floating-ui/*` | placement des menus et des bulles | MIT |
-| react-remove-scroll 2.7.2, react-remove-scroll-bar 2.3.9, react-style-singleton 2.2.3, use-callback-ref 1.3.3, use-sidecar 1.1.3, get-nonce 1.0.1, detect-node-es 1.1.0 | dépendances de Radix | MIT |
-| tslib 2.9.1 | dépendance de Radix | 0BSD |
-| `@tanstack/react-table`, `table-core` 9.3.1, `react-store` 0.11.4, `store` 0.11.3 | tableaux | MIT |
-| `@tanstack/react-virtual`, `virtual-core` 3.13.23 | longues listes | MIT |
-| use-sync-external-store 1.7.0 | dépendance des précédents | MIT |
-| motion, framer-motion, motion-dom 15.0.3, motion-utils 15.0.0 | mouvements | MIT |
-| cmdk 1.1.1 | palette de recherche | MIT |
-| lucide-react 1.94.0 | icônes | ISC |
-| class-variance-authority 0.7.1 | variantes des composants | Apache-2.0 |
-| clsx 2.1.1, tailwind-merge 3.7.3 | classes CSS | MIT |
-| Tailwind CSS 4.3.5 | feuille de style générée | MIT |
+### Sur le site
+
+Chaque publication copie ce fichier et les licences de `meshinsight/web/vendor/` dans le dossier `vendor/` du site. Les mentions légales de la page Vie privée mènent à `vendor/licenses.txt`.
 
 L'intégration Home Assistant (`custom_components/bemeshlink/`) n'embarque aucun élément tiers et ne demande aucun paquet.
 
@@ -102,3 +89,5 @@ Ils ne sont pas dans le dépôt. `deploy/doks/Dockerfile` les ajoute à l'image 
 1. Vérifier que sa licence permet l'usage prévu et la redistribution.
 2. Placer le texte de la licence à côté du fichier, par exemple `nom-LICENSE.txt` dans `meshinsight/web/vendor/`.
 3. Ajouter une ligne à cette page dans la même contribution.
+
+Pour un paquet npm du tableau de bord, seule la première étape compte : `npm --prefix frontend run build` tient `licenses.txt` à jour.

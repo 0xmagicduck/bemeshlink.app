@@ -172,6 +172,6 @@ jobs:
             --entrypoint /usr/local/bin/caddy brumesh/runtime:test version
           docker run --rm --network=none --cap-drop=ALL --security-opt=no-new-privileges --read-only \
             --tmpfs /srv/brumesh:uid=10001,gid=10001 --tmpfs /generated:uid=10001,gid=10001 \
-            --tmpfs /tmp:uid=10001,gid=10001 \
+            --tmpfs /tmp:uid=10001,gid=10001 --volume "$PWD/config.example.json:/etc/brumesh/config.json:ro" \
             --entrypoint sh brumesh/runtime:test -ec 'python deploy/doks/runtime.py init
             caddy adapt --config /generated/Caddyfile --adapter caddyfile --validate >/dev/null'
