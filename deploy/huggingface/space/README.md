@@ -21,4 +21,4 @@ glissante. Les paramètres et les arbres publiés servent à inspecter le modèl
 Les agrégats permettent d’examiner la validation, dont le recalcul complet
 demanderait les mesures individuelles.
 
-[Sources et méthode](https://github.com/0xmagicduck/bemeshlink.app#validation-publique-livraison-et-provenance)
+[Sources et méthode](https://github.com/0xmagicduck/bemeshlink.app/blob/main/docs/validation.md)

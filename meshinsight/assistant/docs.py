@@ -1,5 +1,5 @@
-"""Search in the whole site: its documents (method, glossary, how-tos, the texts of every view and page, API, privacy, README,
-model notes, changelog), MeshCore's own (the folder meshcore/, unchanged copies with their licence), the answers the owner wrote
+"""Search in the whole site: its documents (method, glossary, how-tos, the texts of every view and page, API, privacy, README
+and guides of docs/, model notes, changelog), MeshCore's own (the folder meshcore/, unchanged copies with their licence), the answers the owner wrote
 to visitors and approved (support.py), and in a second index the cards of its current data (live.py).
 
 Hybrid of BM25 (pure Python, always there) and embedding similarity (the optional fastembed runtime, a small
@@ -33,6 +33,8 @@ ALL = ("fr", "nl", "en")
 WEIGHT = {"changelog": 0.5, "api": 0.8, "model": 0.8, "view": 0.9, "meshcore": 0.75}      # seldom what the reader asks, or written for the whole world
 FRENCH_ONLY = {"readme": 0.6, "model": 0.6}                # for a reader of another language
 NEWS = "Nouveautés du site, dernière version · Nieuw op de site, laatste versie · What is new on the site, last version"
+# the guides of docs/ for visitors, contributors and operators. Out of the search: the studies, and the owner's own guides
+GUIDES = ("installation", "tableau-de-bord", "methode", "score", "validation", "wardriving", "terrain", "performances", "api", "licences-tierces")
 REPOSITORY = "https://github.com/0xmagicduck/bemeshlink.app/blob/main/"
 # docs/ of github.com/meshcore-dev/MeshCore at commit 0ec908371c9e (10 December 2026), without what is for developers
 MESHCORE = {"faq": "MeshCore FAQ", "cli_commands": "MeshCore CLI", "companion_cli": "MeshCore companion CLI"}
@@ -107,7 +109,7 @@ def _read(path):
     try:
         return _sections(path.read_text(encoding="utf-8"))
     except OSError:
-        return []       # an installed package ships neither README nor changelog
+        return []       # an installed package ships neither README, docs/ nor changelog
 
 
 def _markdown(source, path, name=""):
@@ -200,7 +202,8 @@ def corpus(cfg=None):
     latest = next((c["title"] for c in changelog if c["title"][:1].isdigit()), None)
     # the last version is asked for by the words of a visitor, not by its number
     out += [{**c, "source": "news", "hash": sha256(f"{NEWS}\n{c['text']}".encode()).hexdigest(), "title": NEWS} for c in changelog if c["title"] == latest][:4]
-    return (out + told(_markdown("readme", ROOT / "README.md")) + _markdown("readme", ROOT / "docs" / "home-assistant.md", "Home Assistant : ")
+    guides = [chunk for path in (ROOT / "README.md", *(ROOT / "docs" / f"{name}.md" for name in GUIDES)) for chunk in _markdown("readme", path)]
+    return (out + told(guides) + _markdown("readme", ROOT / "docs" / "home-assistant.md", "Home Assistant : ")
             + _markdown("model", ROOT / "docs" / "modele-production.md") + _meshcore() + changelog)
 
 

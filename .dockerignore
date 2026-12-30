@@ -3,8 +3,7 @@
 !README.md
 !CHANGELOG.md
 !docs/
-!docs/modele-production.md
-!docs/home-assistant.md
+!docs/*.md
 !pyproject.toml
 !meshinsight/
 !meshinsight/**
