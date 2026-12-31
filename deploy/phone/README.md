@@ -135,11 +135,11 @@ Le second jour :
 
 ## Prendre les appels sur son mobile
 
-Facultatif. Qui dit « humain » à l'agent vous est passé, aux heures que vous choisissez ([ce qui se passe](../../docs/support.md#prendre-un-appel-vous-même)). Il faut une **seconde ligne SIP** : une ligne individuelle d'OVH suffit, car c'est une personne qui y répond. Le trunk ne convient pas, la passerelle y est déjà enregistrée.
+Facultatif. Qui dit « humain » à l'agent vous est passé, aux heures que vous choisissez ([ce qui se passe](../../docs/support.md#prendre-un-appel-vous-même)). Il faut une **seconde ligne SIP**, individuelle, avec deux canaux, chez OVH comme le trunk : c'est une personne qui y répond. La passerelle l'appelle avec le compte de cette même ligne, donc en prend les deux canaux et aucun du trunk.
 
-1. **Chez OVH**, coupez le répondeur et les renvois de cette seconde ligne.
-2. **Sur le mobile**, une application de téléphone SIP avec les identifiants de la seconde ligne : utilisateur `0032…`, domaine, mot de passe SIP. Sur iPhone, il en faut une qui réveille le téléphone par une notification, sinon elle ne sonne pas quand elle est fermée : [Groundwire](https://acrobits.net/groundwire/), payante, le fait. Son éditeur garde pour cela une connexion à la ligne à votre place, donc avec son mot de passe : ne lui donnez que cette seconde ligne, jamais le trunk. Dans l'application, réglez les appels entrants sur « Push ». Appelez la ligne depuis un autre téléphone, application fermée : elle doit sonner.
-3. **Sur la passerelle**, ajoutez le numéro à `phone.env`, puis `line.sh up` :
+1. **Chez OVH**, coupez le répondeur et les renvois de cette seconde ligne, « renvoi de secours » compris : allumé d'office, il envoie au répondeur dès qu'aucun appareil ne répond.
+2. **Sur le mobile**, une application de téléphone SIP qu'une notification réveille, sinon elle ne sonne pas quand elle est fermée. [Softcall](https://docs.ovhcloud.com/fr/guides/web-cloud/phone-and-fax/voip/installer-configurer-softcall), d'OVH, est gratuite et a sonné à nos deux essais sur iPhone ; elle se règle avec un code de l'espace client. Une application payante comme [Groundwire](https://acrobits.net/groundwire/) garde à votre place une connexion à la ligne, donc son mot de passe : ne lui donnez jamais celui du trunk. Appelez la ligne depuis un autre téléphone, application fermée : elle doit sonner.
+3. **Sur la passerelle**, écrivez le mot de passe SIP de cette ligne dans `keys/person.password` (chmod 600), ajoutez son numéro à `phone.env`, puis `line.sh up` :
 
    ```sh
    PHONE_PERSON=+3220000001
@@ -149,7 +149,7 @@ Facultatif. Qui dit « humain » à l'agent vous est passé, aux heures que vous
 4. **Sur le site**, `"person": "12-21"` sous `phone`, dans `config.json`, puis recréez le conteneur.
 5. **Essayez** : dites « humain », laissez sonner, et l'agent doit revenir. Recommencez, décrochez et tapez 1. Puis décrochez sans rien taper.
 
-L'appel vers la seconde ligne part du trunk : regardez sur la première facture s'il est compté.
+Un appel d'une ligne à elle-même n'est pas facturé à l'essai ; vérifiez-le sur la première facture. Votre téléphone affiche le numéro de cette seconde ligne.
 
 ## Fermer la ligne tout de suite
 

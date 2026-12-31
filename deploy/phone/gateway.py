@@ -30,7 +30,7 @@ from xml.etree import ElementTree
 HERE = Path(__file__).resolve().parent
 SOUNDS, CONF, RUN = Path("/opt/phone/sounds"), HERE / "asterisk", Path("/run/asterisk")
 KEYS = Path(os.environ.get("PHONE_KEYS", "/run/keys"))
-PERSON = os.environ.get("PHONE_PERSON", "")         # the only number we ever call through OVH: the site says when, never which
+PERSON = os.environ.get("PHONE_PERSON", "")         # the only number we ever call through OVH, a line of the owner: the site says when, never which
 SCREEN = "Appel de la ligne d'aide, tapez 1 pour le prendre."          # to whoever picks up there, before the caller: a voicemail types nothing
 SITE = os.environ.get("PHONE_SITE", "https://bemeshlink.app").rstrip("/")
 VOICES, PACE = Path("/opt/phone/voices"), {"fr": 1, "nl": 1.15, "en": 1}      # the Flemish voice speaks too fast for a telephone
@@ -162,7 +162,7 @@ class Call:
             return "failed"
         self.do(f'SET VARIABLE CALLERID(all) "{number}"')
         self.do(f'SET VARIABLE __HELLO "{hello}"')       # "__": the channel that Dial makes has it too
-        target, more = (f"00{PERSON[1:]}@ovh", "U(person)") if person else (f"{number}@elevenlabs", "b(hello^s^1)")         # asterisk/extensions.conf
+        target, more = (f"00{PERSON[1:]}@person", "U(person)") if person else (f"{number}@elevenlabs", "b(hello^s^1)")         # asterisk/extensions.conf
         self.do(f'EXEC Dial "PJSIP/{target},{int(node.get("timeout"))},grS({int(node.get("timeLimit"))}){more}"')
         return "completed" if "(ANSWER)" in self.tell("GET VARIABLE DIALSTATUS") else "failed"
 
@@ -255,9 +255,14 @@ def pjsip(seen):
     address = os.environ.get("PHONE_ADDRESS", "")
     told = {"user": os.environ.get("PHONE_USER", ""), "domain": os.environ.get("PHONE_DOMAIN", ""), "address": address, "public": seen or address,
             "password": secret("line.password"), "sip": derive(secret("phone.key"), "sip")}
+    text = (CONF / "pjsip.conf").read_text(encoding="utf-8")
+    if PERSON:
+        told |= {"person": f"00{PERSON[1:]}", "person_password": secret("person.password")}
+    else:
+        text = text.partition("; --- the owner")[0]
     if wrong := [name for name, value in told.items() if not re.fullmatch(r"[!-~]+", value)]:
         raise SystemExit(f"Telephone gateway: missing, or not on one line without a space: {', '.join(wrong)}")
-    return re.sub(r"\{(\w+)\}", lambda found: told[found[1]].replace(";", r"\;"), (CONF / "pjsip.conf").read_text(encoding="utf-8"))
+    return re.sub(r"\{(\w+)\}", lambda found: told[found[1]].replace(";", r"\;"), text)
 
 
 def main():
