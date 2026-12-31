@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import hmac
+import json
 import os
 import re
 import secrets
@@ -19,6 +20,7 @@ import sys
 import time
 import urllib.parse
 import urllib.request
+from functools import cache
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -44,6 +46,16 @@ def fingerprint(number, key):
     number = re.sub(r"^0(?!0)", "0032", number)
     number = re.sub(r"^(?:00|\+)?", "+", number, count=1)
     return hmac.new(key.encode(), f"caller|{number}".encode(), "sha256").hexdigest() if re.fullmatch(r"\+[1-9]\d{7,14}", number) else ""
+
+
+@cache
+def voice(lang):
+    """PiperVoice.load, but with one thread: ONNX takes one per core of the machine, which fight for the two that line.sh allows."""
+    from onnxruntime import InferenceSession, SessionOptions       # in the image only, and slow to load
+    from piper_tts import PiperConfig, PiperVoice
+    options, model = SessionOptions(), VOICES / f"{lang}.onnx"
+    options.intra_op_num_threads = 1
+    return PiperVoice(InferenceSession(str(model), options, providers=["CPUExecutionProvider"]), PiperConfig.from_dict(json.loads(Path(f"{model}.json").read_text(encoding="utf-8"))))
 
 
 class HungUp(Exception):
@@ -94,27 +106,31 @@ class Call:
     def hear(self, node, keys=""):
         """Play a recording, or read a text aloud. Returns the one of ``keys`` that cut it short, or ""."""
         if node.tag == "Say":
-            file = self.read_aloud(node.text, node.get("language"))
-        else:
-            file = SOUNDS / f"{node.text}.wav"
-            if not re.fullmatch(r"[\w-]+", node.text) or not file.is_file():       # another version of the messages: nobody accepts a notice that they did not hear
-                raise FileNotFoundError("a recording that this image does not have")
-        try:
-            pressed = self.do(f'STREAM FILE {file.with_suffix("")} "{keys}"')
-        finally:
-            if node.tag == "Say":
-                file.unlink()
+            for file in self.read_aloud(node.text, node.get("language")):
+                try:
+                    if key := self.play(file, keys):
+                        return key
+                finally:
+                    file.unlink()
+            return ""
+        file = SOUNDS / f"{node.text}.wav"
+        if not re.fullmatch(r"[\w-]+", node.text) or not file.is_file():       # another version of the messages: nobody accepts a notice that they did not hear
+            raise FileNotFoundError("a recording that this image does not have")
+        return self.play(file, keys)
+
+    def play(self, file, keys):
+        pressed = self.do(f'STREAM FILE {file.with_suffix("")} "{keys}"')
         return chr(pressed) if pressed else ""
 
     def read_aloud(self, text, lang):
-        """A text as a file of sound, by a voice that runs here: these words go to no other company."""
-        from piper_tts import PiperVoice, SynthesisConfig       # in the image only, and slow to load
-        voice = PiperVoice.load(VOICES / f"{lang}.onnx")
-        rate = voice.config.sample_rate
-        sound = b"".join(said.audio_int16_bytes + bytes(rate // 4 * 2) for said in voice.synthesize(re.sub(r"[][]", "", text), SynthesisConfig(length_scale=PACE[lang], volume=0.75)))
-        file = RUN / f"{secrets.token_hex(8)}.wav"
-        subprocess.run(["sox", *f"-t raw -r {rate} -e signed -b 16 -c 1 - -r 8000".split(), str(file), "highpass", "200"], input=sound, check=True)
-        return file
+        """A text as files of sound, one for each sentence as soon as it is ready, by a voice that runs here: these words go to no other company."""
+        from piper_tts import SynthesisConfig
+        speaker = voice(lang)
+        rate = speaker.config.sample_rate
+        for said in speaker.synthesize(re.sub(r"[][]", "", text), SynthesisConfig(length_scale=PACE[lang], volume=0.75)):
+            file = RUN / f"{secrets.token_hex(8)}.wav"
+            subprocess.run(["sox", *f"-t raw -r {rate} -e signed -b 16 -c 1 - -r 8000".split(), str(file), "highpass", "200"], input=said.audio_int16_bytes + bytes(rate // 4 * 2), check=True)
+            yield file
 
     def gather(self, node):
         """The keys typed during or after what is played, up to #, a silence or the number asked for."""

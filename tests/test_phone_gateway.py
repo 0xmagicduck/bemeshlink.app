@@ -147,18 +147,25 @@ class GatewayTests(Line):
         self.assertEqual(self.heard(asterisk), ["menu-all", "closed-all"])
         self.assertIsNone(self.ended())
 
-    def test_an_answer_is_read_aloud_and_not_kept(self):
+    def test_an_answer_is_read_aloud_sentence_by_sentence_and_not_kept(self):
         self.line()
-        file, spoken = self.sounds / "spoken.wav", []
+        made, spoken = [], []
 
         def read(call, text, lang):
             spoken.append((lang, text))
-            file.touch()
-            return file
-        with mock.patch.object(gateway.Call, "read_aloud", read), mock.patch.object(phone.Phone, "_read_out", lambda *_: phone._speak("L’antenne & le câble.", "fr") + phone.HANG_UP):
-            asterisk = self.call({"menu-all": "1234567890#"})
-        self.assertEqual((asterisk.heard, spoken), ([f"phone-menu-all-{phone.NOTICE}", "spoken"], [("fr", "L’antenne & le câble.")]))
-        self.assertFalse(file.exists())
+            for n in range(3):
+                self.assertFalse([file for file in made if file.exists()])       # one is heard before the next is made: no long silence
+                made.append(self.sounds / f"spoken{n}.wav")
+                made[-1].touch()
+                yield made[-1]
+        answer = phone._tag("Gather", phone._speak("L’antenne & le câble.", "fr"), action="erase", timeout=1, validDigits="9") + phone.HANG_UP
+        with mock.patch.object(gateway.Call, "read_aloud", read), mock.patch.object(phone.Phone, "_read_out", lambda *_: answer):
+            for keys, heard in (({}, 3), ({"spoken1": "#"}, 2)):        # a key cuts the rest short
+                made.clear()
+                asterisk = self.call({"menu-all": "1234567890#", **keys})
+                self.assertEqual(asterisk.heard, [f"phone-menu-all-{phone.NOTICE}", *(f"spoken{n}" for n in range(heard))])
+                self.assertFalse([file for file in made if file.exists()])
+        self.assertEqual(spoken, [("fr", "L’antenne & le câble.")] * 2)
 
     def test_whoever_hides_their_number_is_nobody(self):
         self.line()
