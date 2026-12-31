@@ -1,5 +1,5 @@
 #!/bin/bash
-# Operate the gateway of the telephone line on the VPS (README.md, in French). Nothing here touches the site nor its data.
+# Operate the gateway of the telephone line on its machine (README.md, in French). Nothing here touches the site nor its data.
 #   line.sh build TAG [SRC] | up [TAG] | down | status | logs
 set -euo pipefail
 

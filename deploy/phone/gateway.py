@@ -219,7 +219,8 @@ def closed():
 
 def pjsip():
     """asterisk/pjsip.conf with the settings of the line. A ";" would begin a comment there, and cut a password short."""
-    told = {"user": os.environ.get("PHONE_USER", ""), "domain": os.environ.get("PHONE_DOMAIN", ""), "address": os.environ.get("PHONE_ADDRESS", ""),
+    address = os.environ.get("PHONE_ADDRESS", "")
+    told = {"user": os.environ.get("PHONE_USER", ""), "domain": os.environ.get("PHONE_DOMAIN", ""), "address": address, "public": os.environ.get("PHONE_PUBLIC") or address,
             "password": secret("line.password"), "sip": derive(secret("phone.key"), "sip")}
     if wrong := [name for name, value in told.items() if not re.fullmatch(r"[!-~]+", value)]:
         raise SystemExit(f"Telephone gateway: missing, or not on one line without a space: {', '.join(wrong)}")

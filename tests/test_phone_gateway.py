@@ -211,6 +211,14 @@ class StartTests(unittest.TestCase):
         self.assertNotRegex(re.sub(r"(?m)^;.*", "", said), r"[{}]")
         self.assertIn("client_uri = sip:003220000000@sip.test\n", said)
 
+    def test_behind_a_box_elevenlabs_is_told_the_public_address(self):
+        """Asterisk binds the machine's own address; the sound of ElevenLabs is sent to the one it is told."""
+        for public, told in (("198.51.100.7", "198.51.100.7"), ("", "192.0.2.1")):
+            said = self.conf("abc", PHONE_PUBLIC=public)
+            self.assertEqual(re.findall(r"(?m)^bind = (.*)$", said), ["192.0.2.1:5060", "192.0.2.1:5061"])
+            self.assertEqual(re.findall(r"(?m)^external_signaling_address = (.*)$", said), [told])
+            self.assertEqual(re.findall(r"(?m)^media_address = (.*)$", said), ["192.0.2.1", told])
+
     def test_what_is_missing_is_said_without_a_secret(self):
         for password, line in (("abc", {"PHONE_USER": ""}), ("s3cret word", {}), ("s3cret\nmax_retries = 1", {})):
             with self.assertRaises(SystemExit) as end:
