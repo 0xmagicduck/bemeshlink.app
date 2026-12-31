@@ -134,6 +134,12 @@ class PhoneSetup(unittest.TestCase):
         self.assertEqual((code, wrote), (0, []), said)
         self.assertIn("Tout est comme prévu", said)
 
+    def test_the_ranges_of_a_provider_replace_one_address(self):
+        self.run_it("--apply")
+        code, said, wrote = self.run_it("--gateway", "192.0.2.0/24", "198.51.100.0/24", "--apply")
+        self.assertEqual((code, wrote), (0, ["PATCH /v1/convai/phone-numbers/t9"]), said)
+        self.assertEqual(self.world.trunks["t9"]["inbound_trunk"]["allowed_addresses"], ["192.0.2.0/24", "198.51.100.0/24"])
+
     def test_a_key_that_changed_is_noticed(self):
         self.run_it("--apply")
         with mock.patch.dict(SECRETS, phone="z" * 43), mock.patch.multiple(__name__, KEY="z" * 43, SIP=setup.derive("z" * 43, "sip")):
@@ -188,7 +194,7 @@ class PhoneSetup(unittest.TestCase):
         world.agents["g9"]["conversation_config"]["asr"]["emotion_detection"] = True
         told += self.run_it("--check")[1]
         self.assertEqual([key for key, text in setup.SAID.items() if text not in told], [])
-        for wrong in (("--number", "021234567"), ("--gateway", "mesh.example"), ("--site", "http://mesh.example")):
+        for wrong in (("--number", "021234567"), ("--gateway", "mesh.example"), ("--gateway", "192.0.2.7/24"), ("--site", "http://mesh.example")):
             self.assertEqual(self.run_it("--check", *wrong)[0], 2)
 
     def test_a_setting_changed_by_hand_is_mended(self):

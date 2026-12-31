@@ -1,7 +1,8 @@
 #!/usr/bin/python3
 """The gateway of the telephone line: between the OVH line, our site and ElevenLabs (README.md, in French).
 
-``gateway.py start`` writes Asterisk's pjsip.conf from the two secrets and becomes Asterisk, which stays registered at OVH. For each call,
+``gateway.py start`` writes Asterisk's pjsip.conf from the two secrets and becomes Asterisk, which stays registered at OVH; beside it,
+``gateway.py watch`` starts it again when the public address of the machine has changed. For each call,
 Asterisk runs ``gateway.py call`` (AGI, on stdin and stdout; asterisk/extensions.conf): it asks the site what to do (meshinsight/team/phone.py: Phone._gate), does it,
 and tells it the key that was pressed. The site decides everything. This file keeps nothing and prints no word, key nor number of a call:
 the site gets a keyed fingerprint of the caller's number, ElevenLabs the number of the line.
@@ -10,6 +11,8 @@ from __future__ import annotations
 
 import base64
 import hmac
+import http.client
+import ipaddress
 import json
 import os
 import re
@@ -217,10 +220,28 @@ def closed():
     return max(SOUNDS.glob("phone-closed-all-*.wav"))
 
 
-def pjsip():
+def public():
+    """The address the world sees this machine at, as the edge of our own site (Cloudflare) tells it; "" when it does not."""
+    try:
+        edge = http.client.HTTPSConnection(urllib.parse.urlsplit(SITE).hostname, timeout=5, source_address=(os.environ.get("PHONE_ADDRESS", ""), 0))     # from our IPv4 address, so never the IPv6 one
+        edge.request("GET", "/cdn-cgi/trace", headers={"User-Agent": "phone-gateway/1"})
+        return str(ipaddress.IPv4Address(re.search(r"(?m)^ip=(.*)$", edge.getresponse().read(4096).decode())[1]))
+    except (OSError, http.client.HTTPException, ValueError, TypeError):
+        return ""
+
+
+def watch(known):
+    """Until the address is no longer ``known``: Asterisk then stops after the last call, and Docker starts it with the new one."""
+    while (now := public()) in ("", known) or now != public():
+        time.sleep(60)
+    print("Telephone gateway: the public address changed, starting again after the last call", file=sys.stderr, flush=True)
+    subprocess.run(["asterisk", "-rx", "core stop when convenient"], check=True)
+
+
+def pjsip(seen):
     """asterisk/pjsip.conf with the settings of the line. A ";" would begin a comment there, and cut a password short."""
     address = os.environ.get("PHONE_ADDRESS", "")
-    told = {"user": os.environ.get("PHONE_USER", ""), "domain": os.environ.get("PHONE_DOMAIN", ""), "address": address, "public": os.environ.get("PHONE_PUBLIC") or address,
+    told = {"user": os.environ.get("PHONE_USER", ""), "domain": os.environ.get("PHONE_DOMAIN", ""), "address": address, "public": seen or address,
             "password": secret("line.password"), "sip": derive(secret("phone.key"), "sip")}
     if wrong := [name for name, value in told.items() if not re.fullmatch(r"[!-~]+", value)]:
         raise SystemExit(f"Telephone gateway: missing, or not on one line without a space: {', '.join(wrong)}")
@@ -231,8 +252,13 @@ def main():
     if sys.argv[1:] == ["start"]:
         file = RUN / "pjsip.conf"
         file.touch(0o600)
-        file.write_text(pjsip(), encoding="utf-8")
+        seen = public()
+        file.write_text(pjsip(seen), encoding="utf-8")
+        subprocess.Popen([sys.executable, __file__, "watch", seen or os.environ["PHONE_ADDRESS"]])
         os.execvp("asterisk", ["asterisk", "-f"])
+    if sys.argv[1:2] == ["watch"]:
+        time.sleep(60)
+        return watch(sys.argv[2])
     signal.signal(signal.SIGHUP, signal.SIG_IGN)        # Asterisk's way to say that the caller hung up: the site has still to be told
     Call(sys.stdout, sys.stdin, derive(secret("phone.key"), "sign")).run()
 

@@ -30,7 +30,7 @@ L'appel arrive par une ligne SIP **OVH**. La **passerelle**, un petit Asterisk �
 - L'équipe IA déjà en service ([mise en service](../home/README.md#léquipe-ia-et-la-boîte-mail)).
 - Un **SIP Trunk** OVH, avec deux canaux : le second sert à dire « occupé » à qui appelle pendant une conversation. Il faut son identifiant (`0032…`), son domaine et son mot de passe SIP : espace client, Téléphonie, la ligne, « Informations SIP ». Une ligne SIP individuelle marche aussi, mais les [conditions de téléphonie d'OVH](https://contract.eu.ovhapis.com/1.0/pdf/contrat_genTelephony-fr.pdf) (8 juillet 2025, article 3.4 f) y interdisent « automate, soft switch, PABX ou IP PBX » : ne l'ouvrez au public qu'avec leur accord écrit.
 - Une machine toujours allumée, avec Docker et une horloge à l'heure, **et qui ne se fige jamais** : le son part toutes les 20 ms, et un retard de 50 ms s'entend. Un VPS partagé peut s'arrêter 100 à 200 ms sans que rien ne le montre : c'est le cas de ceux du site, où l'appel grésillait. La passerelle tourne donc sur le serveur maison. [Mesurez la machine](#mesurer-une-machine) avant de la choisir.
-- Une adresse IPv4 publique qui change rarement. La machine peut être derrière une box, sans aucun port à y ouvrir : la passerelle appelle toujours la première.
+- Une adresse IPv4 publique, fixe ou non. La machine peut être derrière une box, sans aucun port à y ouvrir : la passerelle parle toujours la première.
 - Un abonnement ElevenLabs Creator, et une clé d'API dans un fichier à elle seule sur votre ordinateur, lisible par vous seul (`chmod 600`), sur une ligne. Elle ne va pas sur le serveur.
 
 ## Mise en service
@@ -56,7 +56,7 @@ Dans cet ordre. N'allez pas plus loin tant qu'il manque un point : à l'étape 5
 
 ### Ensuite, la technique
 
-1. **ElevenLabs.** Sans `--apply`, rien ne change : le script dit ce qu'il ferait. `--number` est le numéro que les gens appellent, `--gateway` l'adresse publique de la machine de la passerelle, la seule dont ElevenLabs acceptera un appel.
+1. **ElevenLabs.** Sans `--apply`, rien ne change : le script dit ce qu'il ferait. `--number` est le numéro que les gens appellent, `--gateway` l'adresse publique de la machine de la passerelle, la seule dont ElevenLabs acceptera un appel ; si elle peut changer, donnez [les plages du fournisseur](#quand-ladresse-publique-change).
 
    ```sh
    python3 deploy/phone/setup.py --elevenlabs-key ~/cles/elevenlabs.key --phone-key ~/cles/phone.key \
@@ -83,7 +83,7 @@ Dans cet ordre. N'allez pas plus loin tant qu'il manque un point : à l'étape 5
    ~/brumesh-insight/deploy/phone/line.sh status       # « Registered » après quelques secondes
    ```
 
-   `PHONE_ADDRESS` est l'adresse de la machine elle-même (`ip -4 addr`). Derrière une box, c'est une adresse privée : ajoutez alors `PHONE_PUBLIC=` avec l'adresse publique (`curl -4 https://api.ipify.org`), la même que `--gateway`. C'est là qu'ElevenLabs envoie sa voix. `PHONE_SITE` donne une autre adresse que `https://bemeshlink.app`. **Un seul appareil peut être enregistré** avec l'identifiant de la ligne : débranchez tout autre téléphone SIP. Appelez : tant que l'étape 5 n'est pas faite, vous entendez que la ligne est fermée, ce qui prouve déjà le chemin d'OVH à la passerelle.
+   `PHONE_ADDRESS` est l'adresse de la machine elle-même (`ip -4 addr`). Derrière une box, c'est une adresse privée ; la passerelle [trouve elle-même l'adresse publique](#quand-ladresse-publique-change). `PHONE_SITE` donne une autre adresse que `https://bemeshlink.app`. **Un seul appareil peut être enregistré** avec l'identifiant de la ligne : débranchez tout autre téléphone SIP. Appelez : tant que l'étape 5 n'est pas faite, vous entendez que la ligne est fermée, ce qui prouve déjà le chemin d'OVH à la passerelle.
 5. **La configuration du site.** Dans la section `team` de `config.json`, puis recréez le conteneur avec `start.sh`. **Dès ce moment, la page Support montre le numéro et la ligne répond à tous** ; la partie « Par téléphone » de la page Vie privée paraît en même temps.
 
    ```json
@@ -154,7 +154,7 @@ Avant de revenir à une version d'avant la 2.104, retirez `phone` de la section 
 |---|---|
 | `Rejected`, `401` ou `403` dans le journal | Mauvais identifiant, mauvais mot de passe, ou un autre appareil enregistré. Nouvel essai toutes les cinq minutes |
 | `Unregistered` | OVH ne répond pas : regardez le [pare-feu](#ensuite-la-technique) et le domaine. Nouvel essai chaque minute, sans fin |
-| ElevenLabs refuse l'appel, ou on n'entend pas l'agent, alors que tout marchait | Derrière une box, l'adresse publique a changé : [voici quoi faire](#quand-ladresse-publique-change) |
+| ElevenLabs refuse l'appel, ou on n'entend pas l'agent, alors que tout marchait | [L'adresse publique a changé](#quand-ladresse-publique-change) : attendez deux minutes, puis vérifiez les plages |
 | `Registered`, mais aucun appel n'arrive | Un renvoi ou le répondeur est actif chez OVH, ou les appels viennent d'une adresse qui n'est pas dans `asterisk/pjsip.conf` |
 | L'appelant entend « fermé » dès le début, et `Telephone gateway: HTTPError` | Le site refuse la passerelle : pas la même `phone.key`, plus de cinq minutes d'écart d'horloge, ligne fermée ou Cloudflare |
 | « Fermé » après la touche 1 | ElevenLabs refuse l'appel : `setup.py --check` |
@@ -223,10 +223,19 @@ Prix de décembre 2026, hors taxes, calculés et non mesurés.
 
 ### Quand l'adresse publique change
 
-Une box peut recevoir une autre adresse, par exemple après une coupure. Le menu répond encore, car la passerelle se réenregistre seule chez OVH en dix minutes environ, mais la touche 1 mène au message « fermé » : ElevenLabs n'accepte que l'ancienne adresse. Rien ne le corrige tout seul.
+Une box peut recevoir une autre adresse, par exemple après une coupure. La passerelle demande la sienne au site chaque minute (`/cdn-cgi/trace`, auquel Cloudflare répond) et se relance seule après le dernier appel quand elle a changé. Le journal le dit, sans donner l'adresse.
 
-1. Mettez la nouvelle adresse dans `PHONE_PUBLIC` (`phone.env`), puis `line.sh up`.
-2. `setup.py --apply` avec la même adresse dans `--gateway`, puis `--check` et un appel.
+ElevenLabs, lui, n'accepte que les adresses de `--gateway`. Donnez-lui donc les plages de votre fournisseur, pas la seule adresse du jour :
+
+```sh
+curl -s 'https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS5432' | python3 -c 'import ipaddress, json, sys
+nets = [ipaddress.ip_network(row["prefix"]) for row in json.load(sys.stdin)["data"]["prefixes"]]
+print(*ipaddress.collapse_addresses(net for net in nets if net.version == 4))'
+```
+
+AS5432 est Proximus ; mettez le numéro du vôtre. Ce qui s'affiche va après `--gateway`, tel quel. Un appel venu de ces plages ne passe pas pour autant : ElevenLabs exige aussi le mot de passe tiré de `phone.key`, et refuse sans lui (vérifié le 31 décembre 2026). Si la touche 1 mène au message « fermé » après un changement d'adresse, le fournisseur a peut-être une nouvelle plage : refaites les deux commandes.
+
+*Pourquoi pas une clé d'ElevenLabs sur la passerelle, qui corrigerait l'adresse :* la plus étroite donne la main sur tous les agents du compte et sur le texte des appels.
 
 ### Mesurer une machine
 
@@ -250,8 +259,8 @@ Lancez-le plusieurs fois, aussi quand la machine travaille. En décembre 2026 : 
 Elle ne suit pas le site : si sa machine meurt, plus personne ne répond, même quand la [seconde machine](../vps/README.md#deux-machines) a repris le site. Mettez alors `"number": ""` dans `config.json`, le temps de l'installer ailleurs :
 
 1. `line.sh down` sur l'ancienne machine, si elle vit encore : un seul appareil peut être enregistré.
-2. Sur la nouvelle, le pare-feu et la passerelle, comme aux étapes 3 et 4 de [la technique](#ensuite-la-technique), avec sa propre adresse dans `PHONE_ADDRESS`, et `PHONE_PUBLIC` derrière une box. [Mesurez-la](#mesurer-une-machine) d'abord.
-3. `setup.py --apply` avec la nouvelle adresse dans `--gateway` : ElevenLabs n'accepte un appel que de là.
+2. Sur la nouvelle, le pare-feu et la passerelle, comme aux étapes 3 et 4 de [la technique](#ensuite-la-technique), avec sa propre adresse dans `PHONE_ADDRESS`. [Mesurez-la](#mesurer-une-machine) d'abord.
+3. `setup.py --apply` avec la nouvelle adresse, ou les nouvelles plages, dans `--gateway` : ElevenLabs n'accepte un appel que de là.
 4. Remettez le numéro, puis `setup.py --check` et un appel.
 
 ## Changer un message enregistré

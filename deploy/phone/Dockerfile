@@ -35,7 +35,7 @@ COPY --from=made /voices /opt/phone/voices
 COPY --from=made /wav /opt/phone/sounds
 COPY asterisk/asterisk.conf asterisk/extensions.conf asterisk/indications.conf asterisk/logger.conf asterisk/modules.conf asterisk/rtp.conf /etc/asterisk/
 COPY asterisk/pjsip.conf /app/asterisk/
-COPY --chmod=755 gateway.py /app/
+COPY gateway.py /app/
 USER 5060:5060
 HEALTHCHECK --interval=60s --timeout=5s --start-period=60s CMD asterisk -rx 'pjsip show registrations' | grep -q Registered
 ENTRYPOINT ["/app/gateway.py", "start"]
