@@ -50,7 +50,7 @@ class Asterisk:
         if command.startswith("WAIT FOR DIGIT"):
             return f"200 result={ord(self.queue.pop(0)) if self.queue else 0}"
         if command.startswith("GET VARIABLE"):
-            return f"200 result=1 ({self.dial})"
+            return f"200 result=1 ({self.dial if isinstance(self.dial, str) else self.dial.pop(0)})"
         return "200 result=0"
 
 
@@ -87,7 +87,8 @@ class GatewayTests(Line):
         self.line()
         asterisk = self.call({"menu-all": "2", "notice-nl": "1"})
         self.assertEqual(self.heard(asterisk), ["menu-all", "notice-nl", "thanks-nl"])
-        self.assertIn(f'EXEC Dial "PJSIP/{NUMBER}@elevenlabs,20,grS(360)"', asterisk.did)
+        self.assertIn(f'EXEC Dial "PJSIP/{NUMBER}@elevenlabs,20,grS(360)b(hello^s^1)"', asterisk.did)
+        self.assertIn(f'SET VARIABLE __HELLO "{phone.WELCOME}"', asterisk.did)
         self.assertEqual(asterisk.did[0], "ANSWER")
         self.assertTrue(self.ended())
         self.assertNotIn(CALLER[4:], " ".join(asterisk.did) + self.said + self.log.getvalue())
@@ -120,6 +121,29 @@ class GatewayTests(Line):
         asterisk = self.call()
         self.assertEqual((asterisk.did, asterisk.heard), (["EXEC Hangup 21"], []))
 
+    def test_the_owner_is_called_at_the_number_of_the_gateway_only(self):
+        """Then, as they did not take it, ElevenLabs again, with the words of the site."""
+        self.line(person="0-24")
+        ask, steps = gateway.Call.ask, []
+
+        def asked(call, **more):
+            if more.get("At") == "end" and "end" not in steps:       # the caller asked for a person during that conversation
+                self.set("UPDATE calls SET words='{\"person\": true}'")
+            steps.append(more.get("At"))
+            return ask(call, **more)
+        for number, dials in (("+3220000001", 3), ("", 2)):
+            self.set("DELETE FROM calls")
+            steps.clear()
+            with mock.patch.object(gateway, "PERSON", number), mock.patch.object(gateway.Call, "ask", asked):
+                asterisk = self.call({"menu-all": "1", "notice-fr": "1"}, dial=["ANSWER", "BUSY", "ANSWER"][:: 1 if number else 2])
+            did = [line for line in asterisk.did if "Dial" in line]
+            self.assertEqual(len(did), dials)
+            self.assertEqual([line for line in did if "@ovh" in line], ['EXEC Dial "PJSIP/003220000001@ovh,25,grS(1800)U(person)"'] if number else [])
+            self.assertIn(phone.PERSON["fr"], " ".join(asterisk.did))
+            self.assertEqual(steps[-3:], ["person", "end", None])
+            self.assertNotIn(CALLER[4:], " ".join(asterisk.did))
+            self.ended()
+
     def test_elevenlabs_does_not_pick_up(self):
         self.line()
         self.assertEqual(self.heard(self.call({"menu-all": "1", "notice-fr": "1"}, dial="CHANUNAVAIL"))[-1], "closed-fr")
@@ -139,6 +163,23 @@ class GatewayTests(Line):
                 asterisk = self.call({"menu-all": "1"})
             self.assertEqual((self.heard(asterisk), asterisk.did.count("ANSWER")), (heard, 1))
             self.assertEqual(self.said, "Telephone gateway: OSError\n")
+
+    def test_a_site_that_is_away_after_a_conversation_is_asked_once_more(self):
+        ask = gateway.Call.ask
+        for times, heard in ((1, []), (2, ["closed-all"])):        # they may have been told to hold: never a silence
+            self.line()
+            self.set("DELETE FROM calls")
+            left = [None] * times
+
+            def away(call, left=left, **more):
+                if more.get("At") == "end" and left:
+                    left.pop()
+                    raise OSError("connection refused")
+                return ask(call, **more)
+            with mock.patch.object(gateway.Call, "ask", away), mock.patch.object(gateway.time, "sleep"):
+                asterisk = self.call({"menu-all": "1", "notice-fr": "1"})
+            self.assertEqual(self.heard(asterisk), ["menu-all", "notice-fr", "thanks-fr", *heard])
+            self.assertTrue(self.ended())
 
     def test_messages_of_another_version_close_the_line(self):
         self.line()

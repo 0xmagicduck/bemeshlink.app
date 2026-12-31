@@ -239,7 +239,7 @@ class GateTests(Line):
         answer = self.ring(at="notice", Digits="1")
         self.assertEqual(told(answer), ["thanks-nl", "Dial"])
         dial = answer.find("Dial")
-        self.assertEqual((dial.text, dial.attrib), (NUMBER, {"action": "end", "timeLimit": "360", "timeout": "20"}))
+        self.assertEqual((dial.text, dial.attrib), (NUMBER, {"action": "end", "timeLimit": "360", "timeout": "20", "hello": phone.WELCOME}))
         (consent, lang, key, version), = self.rows("SELECT id, lang, key, notice FROM phone_consents")
         self.assertEqual((self.call_row("state", "consent"), lang, key, version), (("talk", consent), "nl", "1", phone.NOTICE))
         self.assertEqual(self.key("1", "notice"), ["thanks-nl", "Dial"])        # asked twice
@@ -1521,6 +1521,146 @@ class EndTests(Line):
                 self.hears("Oui")
                 self.over()
                 self.assertEqual(self.team_.book.case(self.call_row("thread")[0])["stage"], "person")
+
+    ALWAYS = "0-24"
+
+    def wanted(self, *script, words="Passez-moi un humain", **conf):
+        """A caller who asked for a person at an hour when one may be reached: the telephone of the owner rings."""
+        self.talking(*script, **{"person": self.ALWAYS, **conf})
+        self.assertEqual(self.hears(words), ([("LotteFR", phone.RINGING["fr"])], True))
+        for _ in range(2):          # a request made twice gets the same answer
+            dial, = self.ring("c1", "end", DialCallStatus="completed")
+            self.assertEqual((dial.tag, dial.text, dial.attrib), ("Dial", NUMBER, {"to": "person", "action": "person", "timeLimit": "1800", "timeout": "25"}))
+
+    def back(self):
+        """Nobody took the call: ElevenLabs begins a new conversation, with these words."""
+        for _ in range(2):
+            dial, = self.ring("c1", "person", DialCallStatus="failed")
+        self.assertEqual((dial.text, dial.get("action"), dial.get("to")), (NUMBER, "end", None))
+        self.talk = [{"role": "assistant", "content": dial.get("hello")}]
+        return dial.get("hello")
+
+    def test_the_owner_takes_the_call(self):
+        self.wanted()
+        self.assertEqual(told(self.ring("c1", "person", DialCallStatus="completed")), ["Hangup"])
+        self.assertEqual(self.call_row("state", "words"), ("done", "{}"))
+        self.hears_nothing_more()
+
+    def test_nobody_takes_the_call_and_the_agent_comes_back_for_a_letter(self):
+        self.wanted(form("", letter=self.LETTER))
+        self.set("UPDATE calls SET talked=talked-30")
+        before = self.call_row("talked")[0]
+        self.assertEqual(self.back(), f"<LotteFR>{phone.PERSON['fr']} {phone.SUBJECT['fr']}</LotteFR>")
+        self.assertGreaterEqual(self.call_row("talked")[0], before)
+        self.hears("Mon répéteur de Namur n’apparaît plus.")
+        self.assertIn("The caller asked for a person", self.sent())
+        self.assertIn("Caller: Passez-moi un humain", self.sent())      # what was said before is not lost
+        self.hears("Oui")
+        self.assertEqual(self.dialed("completed"), ["Hangup"])          # the telephone does not ring again
+        thread, = self.call_row("thread")
+        self.assertEqual((self.team_.book.case(thread)["stage"], self.told), ("person", ["hold"]))
+
+    def test_the_telephone_of_the_owner_rings_once_in_a_call(self):
+        self.wanted(form("De quoi s’agit-il ?", to="person"))
+        self.back()
+        self.assertEqual(self.hears("Passez-moi un humain"), ([("LotteFR", "De quoi s’agit-il ?")], False))       # the same first words as before the ring are a new turn
+
+    def test_an_agent_understands_who_wants_a_person(self):
+        self.talking(form("Je cherche quelqu’un.", to="person"), person=self.ALWAYS)
+        self.assertEqual(self.hears("Il n’y a pas moyen d’avoir le patron en direct ?"), ([("LotteFR", phone.RINGING["fr"])], True))
+        self.talking(form("", to="person"))
+        self.assertEqual(self.hears("Il n’y a pas moyen d’avoir le patron en direct ?"), ([("LotteFR", f"{phone.PERSON['fr']} {phone.SUBJECT['fr']}")], False))
+
+    def test_what_nobody_judged_begins_with_the_emergency_number(self):
+        self.talking(person=self.ALWAYS)            # no agent answers
+        self.assertEqual(self.hears("Passez-moi un humain, mon répéteur a disparu."), ([("LotteFR", f"{phone.SAFE['fr']} {phone.RINGING['fr']}")], True))
+
+    def test_an_agent_reads_first_what_comes_with_the_request(self):
+        for words, answer in (("Ma femme ne répond plus, elle est toute bleue, passez-moi quelqu’un", phone.DANGER["fr"]), ("Est-ce que je peux parler à quelqu’un sans internet ?", "Oui, par radio.")):
+            with self.subTest(words):
+                self.talking(form(answer), person=self.ALWAYS)
+                self.assertEqual(self.hears(words), ([("LotteFR", answer)], False))
+                self.assertEqual(self.dialed("completed"), ["Hangup"])
+        self.talking(form("", to="person"), person=self.ALWAYS)
+        self.assertEqual(self.hears("Je ne comprends rien, je veux parler à une vraie personne"), ([("LotteFR", phone.RINGING["fr"])], True))
+
+    def test_nothing_rings_for_somebody_in_danger(self):
+        self.talking(person=self.ALWAYS)
+        self.hears("Mon père est blessé")
+        self.assertEqual(self.hears("Passez-moi un humain"), ([("LotteFR", f"{phone.PERSON['fr']} {phone.SUBJECT['fr']}")], False))
+        self.talking(form("Que se passe-t-il ?"), person=self.ALWAYS)
+        self.hears("Au secours !")
+        self.assertEqual(self.hears("Passez-moi un humain"), ([("LotteFR", f"{phone.PERSON['fr']} {phone.SUBJECT['fr']}")], False))
+
+    def test_what_is_said_over_the_transfer_may_stop_it(self):
+        for words, script in (("Attendez, mon père est blessé", ()), ("Non, laissez tomber, au revoir", (form("Au revoir !", bye="yes"),)), ("Merci, au revoir", (form("Au revoir !", bye="yes"),)),
+                              *((words, (form("D’accord."),)) for words in (
+                                  "Non, finalement je ne veux plus parler à une personne.", "Non, pas besoin de me passer quelqu’un, laissez tomber.", "Je n’ai plus envie de parler à un humain",
+                                  "No, I don’t want to talk to a person.", "C’est bon, merci.", "It’s fine, thanks.", "Nee, ik wil niet met iemand spreken"))):
+            with self.subTest(words):
+                self.talking(*script, person=self.ALWAYS)
+                self.assertTrue(self.hears("Passez-moi un humain")[1])
+                self.hears(words)
+                self.assertEqual(self.dialed("completed"), ["Hangup"])
+
+    def test_who_only_agrees_to_wait_is_put_through(self):
+        for words in ("D’accord, merci", "Merci beaucoup.", "OK", "Oui, passez-moi un humain", "...", "D’accord, j’attends.", "Super, merci.", "Pas de problème", "Je ne quitte pas.",
+                      "Oké, ik wacht.", "Is goed", "Ik blijf aan de lijn.", "OK, I’ll wait.", "Great, thank you."):
+            with self.subTest(words):
+                self.talking(person=self.ALWAYS)
+                self.hears("Passez-moi un humain")
+                self.assertEqual(self.hears(words), ([("LotteFR", phone.RINGING["fr"])], True))
+                self.assertEqual(self.ring("c1", "end", DialCallStatus="completed")[0].get("to"), "person")
+                self.assertEqual([said for role, said in json.loads(self.call_row("words")[0])["before"]].count("Passez-moi un humain"), 1)
+
+    def test_a_question_over_the_transfer_is_for_the_agent_who_may_go_on_with_it(self):
+        self.talking(form("", to="person"), person=self.ALWAYS)
+        self.hears("Passez-moi un humain")
+        self.assertEqual(self.hears("Ça va durer longtemps ?"), ([("LotteFR", phone.RINGING["fr"])], True))
+        self.assertIn("was about to ring a person", self.sent())
+
+    def test_who_asks_once_more_hears_that_nobody_is_free(self):
+        self.wanted(form("", to="person"))
+        self.back()
+        self.assertEqual(self.hears("Humain")[0], [("LotteFR", f"{phone.PERSON['fr']} {phone.SUBJECT['fr']}")])
+
+    def test_where_to_call_for_help_comes_before_a_person(self):
+        self.talking(form("Raccrochez et appelez le 112 tout de suite.", to="person"), person=self.ALWAYS)
+        said, over = self.hears("Ma voisine ne se réveille plus, il me faut le patron")
+        self.assertIn("112", said[0][1])
+        self.assertFalse(over)
+        self.assertEqual(self.hears("Je veux un humain"), ([("LotteFR", f"{phone.PERSON['fr']} {phone.SUBJECT['fr']}")], False))
+        self.assertEqual(self.dialed("completed"), ["Hangup"])
+
+    def test_two_minutes_are_left_for_a_letter_after_a_late_transfer(self):
+        self.wanted()
+        self.set("UPDATE calls SET talked=talked-290")
+        self.back()
+        self.assertAlmostEqual(phone.time.time() - self.call_row("talked")[0], 60 * (6 - 3), delta=5)
+
+    def test_the_hours_of_the_owner(self):
+        self.line(person="12-21")
+        at = lambda hour, minute=0: phone.datetime(2026, 12, 31, hour, minute, tzinfo=phone.history.zone(phone.history.TZ)).timestamp()
+        self.assertEqual([self.phone.reachable(at(*when)) for when in ((11, 59), (12,), (20, 59), (21,))], [False, True, True, False])
+        self.line()
+        self.assertFalse(self.phone.reachable(at(15)))
+        for wrong in ("21-12", "12", "12-25", "midi", 12):
+            with self.assertRaises(ValueError):
+                team.settings({"team": {"phone": {"person": wrong}}})
+
+    def test_the_conversation_with_the_owner_is_not_counted_nor_cut(self):
+        self.wanted()
+        self.set("UPDATE calls SET at=at-1500, talked=talked-1500")         # they have talked for a long time
+        words = json.loads(self.call_row("words")[0])
+        self.set("UPDATE calls SET words=?", json.dumps({**words, "rang": words["rang"] - 1440}))
+        self.phone.sweep()
+        self.assertEqual(self.call_row("state", "seconds"), ("done", 60))
+        self.assertEqual(told(self.ring("c1", "person", DialCallStatus="completed")), ["Hangup"])
+
+    def test_an_agent_that_cannot_come_back_says_that_the_line_is_closed(self):
+        self.wanted()
+        self.back()
+        self.assertEqual(self.dialed("failed"), ["closed-fr", "Hangup"])
 
     def test_an_end_told_twice_counts_once(self):
         self.file()

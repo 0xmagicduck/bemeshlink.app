@@ -4,6 +4,16 @@ Les changements notables de BeMeshLink (paquet Python `meshinsight`) sont consig
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.105.0 — La ligne téléphonique passe une personne à qui le demande
+
+Qui demandait une personne ne pouvait que laisser un mot. La ligne essaie maintenant d’abord de la joindre.
+
+- **Transfert.** À des heures choisies (`team.phone.person`, éteint sans ce réglage), l’IA quitte l’appel et le téléphone de l’éditeur sonne 25 secondes. S’il décroche et tape 1, les deux se parlent, sans enregistrement ni mise par écrit. Sinon, l’agent reprend l’appelant, sait ce qu’il avait dit, et propose de laisser un mot ([guide](docs/support.md#prendre-un-appel-vous-même)).
+- **Limites.** Une sonnerie par appel, jamais pour quelqu’un que la ligne vient d’envoyer vers le 112. L’éditeur voit le numéro de la ligne, pas celui de l’appelant. La passerelle ne peut appeler qu’un numéro, qu’elle est seule à connaître.
+- **Demander une personne.** L’agent le comprend aussi quand les mots exacts manquent, et plus seulement le code.
+- **Vie privée.** La page le dit dans les trois langues.
+- **Mise à jour.** Le site, la passerelle, puis ElevenLabs, dans cet ordre ([guide](deploy/phone/README.md#entretenir-la-passerelle)).
+
 ## 2.104.1 — La ligne téléphonique répond plus vite
 
 Aux premiers appels d’essai, la réponse d’un agent arrivait après 4 à 11 secondes de silence.

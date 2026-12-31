@@ -41,6 +41,7 @@ DEFAULTS = {
         "max_minutes": 6,          # of a call
         "monthly_minutes": 200,    # of all calls
         "daily_calls": 8,          # of one caller; all those who hide their number are one
+        "person": "",              # "12-21": the hours at which the owner's own telephone rings for who wants a person; empty: never
     },
     "google": {
         "enabled": False,          # the notes, the calendar and the register that deploy/google/setup.py made
@@ -80,9 +81,11 @@ def settings(cfg):
         raise ValueError("team.mail.address must be a plain address, such as mail@example.org")
     line = conf["phone"]
     if not all(type(line[name]) is type(value) and (isinstance(value, str) or line[name] > 0) for name, value in DEFAULTS["phone"].items()) or line["max_minutes"] < 2:
-        raise ValueError("team.phone: number and model must be text, the limits positive whole numbers, max_minutes 2 or more")
+        raise ValueError("team.phone: number, model and person must be text, the limits positive whole numbers, max_minutes 2 or more")
     if line["number"] and not NUMBER.fullmatch(line["number"]):
         raise ValueError("team.phone.number must be written as +3221234567")
+    if line["person"] and not ((hours := re.fullmatch(r"(\d{1,2})-(\d{1,2})", line["person"])) and int(hours[1]) < int(hours[2]) <= 24):
+        raise ValueError("team.phone.person must be two hours of one day, as 12-21")
     suite = conf["google"]
     if type(suite["enabled"]) is not bool or type(suite["minutes"]) is not int or not 10 <= suite["minutes"] <= 240 or not isinstance(suite["hours"], dict):
         raise ValueError("team.google: enabled must be true or false, minutes a whole number from 10 to 240, hours an object")

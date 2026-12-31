@@ -289,7 +289,7 @@ L'appelant retrouve la réponse sur sa page s'il a tapé un code, sinon en rappe
 | L'appelant | La ligne |
 |---|---|
 | parle d'un danger ou d'une détresse | dit d'abord d'appeler le 112, ou le 0800 32 123 (1813 en néerlandais), et ne propose pas de noter une demande. Elle ne peut pas appeler elle-même. Si aucun mot n'est reconnu, c'est l'agent qui juge ; et toute phrase dite parce qu'aucune IA n'a répondu commence par le 112 |
-| dit « humain » | explique que personne ne décroche, demande de quoi il s'agit, et vous confie la demande qu'il approuve |
+| dit « humain », ou le demande autrement | à vos heures, [fait sonner votre téléphone](#prendre-un-appel-vous-même). Si vous ne prenez pas l'appel, ou en dehors de ces heures, dit que personne n'est disponible, demande de quoi il s'agit, et vous confie la demande qu'il approuve |
 | demande si c'est une IA | répond oui |
 | dit qu'il est mineur | efface ce qu'il a dit et raccroche ; l'agent le signale quand les mots ne suffisent pas. Si elle vient de lui dire d'appeler le 112 ou une ligne d'écoute, elle ne raccroche pas : elle le redit |
 | dit « effacez cet appel » | demande « Voulez-vous que j'efface tout cet appel ? ». Après un oui, efface ses paroles et sa demande, puis raccroche. Sans un oui clair, rien n'est effacé, et la ligne le dit |
@@ -297,6 +297,17 @@ L'appelant retrouve la réponse sur sa page s'il a tapé un code, sinon en rappe
 | tape 9 après son numéro de dossier, puis encore 9 | efface cette demande |
 
 « Mes données » seul ne raccroche pas : Victor demande de quoi il s'agit, car c'est souvent un nœud.
+
+### Prendre un appel vous-même
+
+Avec `"person": "12-21"` et [une ligne sur votre mobile](../deploy/phone/README.md#prendre-les-appels-sur-son-mobile), qui demande une personne entre 12 h et 21 h (heure belge, tous les jours) vous est passé.
+
+1. L'agent dit « J'essaie de vous passer une personne », et l'IA quitte l'appel. Si l'appelant a dit autre chose dans la même phrase, l'agent la lit d'abord : un danger mène au 112, une question à sa réponse.
+2. Votre téléphone sonne 25 secondes, avec le numéro de la ligne : celui de l'appelant n'est jamais montré.
+3. Vous décrochez, vous entendez « Appel de la ligne d'aide, tapez 1 pour le prendre ». Tapez **1** : vous êtes en communication, pour 30 minutes au plus. Rien n'est enregistré ni mis par écrit.
+4. Sans ce 1 dans les dix-sept secondes environ (la phrase est dite deux fois), l'agent reprend l'appelant et lui propose de laisser un mot. Un répondeur ne peut donc pas prendre l'appel.
+
+Votre téléphone ne sonne qu'une fois par appel, et jamais pour quelqu'un que la ligne vient d'envoyer vers le 112. Pendant ce temps, les deux canaux d'OVH sont pris : un autre appelant entend « occupé ». Ces minutes ne comptent pas dans `monthly_minutes`. Pour ne plus être dérangé, désactivez le compte de la ligne dans l'application (la fermer ne suffit pas), ou videz `person` et recréez le conteneur.
 
 ### Ce qui vous revient
 
@@ -323,10 +334,10 @@ Une personne ne peut pas occuper la ligne : 8 appels par jour et 40 minutes en 3
 ### Régler
 
 ```json
-"phone": {"number": "", "model": "", "max_minutes": 6, "monthly_minutes": 200, "daily_calls": 8}
+"phone": {"number": "", "model": "", "max_minutes": 6, "monthly_minutes": 200, "daily_calls": 8, "person": ""}
 ```
 
-`model` vide : celui de l'équipe. Il faut aussi `serve --support-phone` et le fichier `phone.key`. Pour fermer tout de suite, l'interrupteur de l'équipe, qui arrête aussi le courrier et la page ; pour fermer le téléphone seul, `"number": ""` puis recréez le conteneur, ou, pour quelques minutes, `line.sh down` sur la machine de la passerelle : la page Support annonce alors toujours la ligne ouverte.
+`model` vide : celui de l'équipe. `person` : les heures où votre téléphone peut sonner, comme `"12-21"` ; vide, jamais. Il faut aussi `serve --support-phone` et le fichier `phone.key`. Pour fermer tout de suite, l'interrupteur de l'équipe, qui arrête aussi le courrier et la page ; pour fermer le téléphone seul, `"number": ""` puis recréez le conteneur, ou, pour quelques minutes, `line.sh down` sur la machine de la passerelle : la page Support annonce alors toujours la ligne ouverte.
 
 ### Ce qui est gardé d'un appel
 
@@ -373,6 +384,7 @@ Le déploiement remet seul l'image précédente quand le site ne répond pas bie
 
 | Avant la version | Retirez | Sinon |
 |---|---|---|
+| 2.105 | `person`, sous `phone` de la section `team` | toute l'équipe s'éteint |
 | 2.104 | `phone`, section `team` | la ligne reste fermée et la page Vie privée nomme Telnyx ; avant la 2.91, toute l'équipe s'éteint |
 | 2.92 | `telegram`, section `support` | le support entier ferme, et les analyses échouent avant de publier le site |
 | 2.94 | `google`, section `team` | toute l'équipe s'éteint |

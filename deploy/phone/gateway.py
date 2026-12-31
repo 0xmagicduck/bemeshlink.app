@@ -30,6 +30,8 @@ from xml.etree import ElementTree
 HERE = Path(__file__).resolve().parent
 SOUNDS, CONF, RUN = Path("/opt/phone/sounds"), HERE / "asterisk", Path("/run/asterisk")
 KEYS = Path(os.environ.get("PHONE_KEYS", "/run/keys"))
+PERSON = os.environ.get("PHONE_PERSON", "")         # the only number we ever call through OVH: the site says when, never which
+SCREEN = "Appel de la ligne d'aide, tapez 1 pour le prendre."          # to whoever picks up there, before the caller: a voicemail types nothing
 SITE = os.environ.get("PHONE_SITE", "https://bemeshlink.app").rstrip("/")
 VOICES, PACE = Path("/opt/phone/voices"), {"fr": 1, "nl": 1.15, "en": 1}      # the Flemish voice speaks too fast for a telephone
 
@@ -75,7 +77,7 @@ class Call:
             about[name] = value
         hidden = about.get("agi_arg_2", "none") not in ("", "none")       # the header Privacy of the call (asterisk/extensions.conf): the number may be there all the same
         self.about = {"CallSid": secrets.token_hex(16), "Caller": "" if hidden else fingerprint(about.get("agi_callerid", ""), key)}
-        self.picked_up = self.talked = False
+        self.picked_up = False
 
     # --- Asterisk ---
 
@@ -125,7 +127,8 @@ class Call:
         pressed = self.do(f'STREAM FILE {file.with_suffix("")} "{keys}"')
         return chr(pressed) if pressed else ""
 
-    def read_aloud(self, text, lang):
+    @staticmethod
+    def read_aloud(text, lang):
         """A text as files of sound, one for each sentence as soon as it is ready, by a voice that runs here: these words go to no other company."""
         from piper_tts import SynthesisConfig
         speaker = voice(lang)
@@ -151,14 +154,17 @@ class Call:
         return typed
 
     def dial(self, node):
-        """Hand the caller to ElevenLabs, until one of them hangs up or the time is over (S). It is shown our own number."""
-        number = node.text
-        if not re.fullmatch(r"\+\d{8,15}", number):
-            raise ValueError("not a number")
+        """Hand the caller to ElevenLabs, or to the owner (``to``), until one of them hangs up or the time is over (S). Both are shown our own number."""
+        number, person, hello = node.text, node.get("to") == "person", node.get("hello", "")
+        if not re.fullmatch(r"\+\d{8,15}", number) or not re.fullmatch(r'[^"\\\x00-\x1f]*', hello):
+            raise ValueError("not a number, or not a greeting")
+        if person and not re.fullmatch(r"\+\d{8,15}", PERSON):
+            return "failed"
         self.do(f'SET VARIABLE CALLERID(all) "{number}"')
-        self.do(f'EXEC Dial "PJSIP/{number}@elevenlabs,{int(node.get("timeout"))},grS({int(node.get("timeLimit"))})"')
-        self.talked = "(ANSWER)" in self.tell("GET VARIABLE DIALSTATUS")
-        return "completed" if self.talked else "failed"
+        self.do(f'SET VARIABLE __HELLO "{hello}"')       # "__": the channel that Dial makes has it too
+        target, more = (f"00{PERSON[1:]}@ovh", "U(person)") if person else (f"{number}@elevenlabs", "b(hello^s^1)")         # asterisk/extensions.conf
+        self.do(f'EXEC Dial "PJSIP/{target},{int(node.get("timeout"))},grS({int(node.get("timeLimit"))}){more}"')
+        return "completed" if "(ANSWER)" in self.tell("GET VARIABLE DIALSTATUS") else "failed"
 
     # --- the site ---
 
@@ -196,17 +202,23 @@ class Call:
         try:
             step = {}
             while step is not None:
-                step = self.obey(self.ask(**step))
+                try:
+                    answer = self.ask(**step)
+                except OSError:
+                    if "DialCallStatus" not in step:
+                        raise
+                    time.sleep(2)       # they may have been told to hold: once more, the site answers the same
+                    answer = self.ask(**step)
+                step = self.obey(answer)
         except HungUp:
             pass
         except Exception as exc:        # the site restarts, or we lack something: never a silence
             print(f"Telephone gateway: {type(exc).__name__}", file=sys.stderr, flush=True)
             try:
-                if not self.talked:
-                    if not self.picked_up:
-                        self.do("ANSWER")
-                        self.wait(400)
-                    self.do(f'STREAM FILE {closed().with_suffix("")} ""')
+                if not self.picked_up:
+                    self.do("ANSWER")
+                    self.wait(400)
+                self.do(f'STREAM FILE {closed().with_suffix("")} ""')
             except HungUp:
                 pass
         finally:
@@ -257,6 +269,9 @@ def main():
         subprocess.Popen([sys.executable, __file__, "watch", seen or os.environ["PHONE_ADDRESS"]])
         os.execvp("asterisk", ["asterisk", "-f"])
     if sys.argv[1:2] == ["watch"]:
+        if PERSON:
+            for file in Call.read_aloud(SCREEN, "fr"):
+                file.rename(RUN / "person.wav")
         time.sleep(60)
         return watch(sys.argv[2])
     signal.signal(signal.SIGHUP, signal.SIG_IGN)        # Asterisk's way to say that the caller hung up: the site has still to be told
