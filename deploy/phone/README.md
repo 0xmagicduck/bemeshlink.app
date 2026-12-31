@@ -110,7 +110,7 @@ Comptez environ 3 $, deux jours et deux téléphones.
 
 Le premier jour :
 
-- [ ] **Le premier appel, en français.** Tapez 0, écoutez, puis 1. Posez une question simple. Dites ensuite « humain », puis de quoi il s'agit, et « oui » quand la ligne relit la demande : elle donne un numéro de dossier, à noter. Dans `/admin`, n'y répondez pas encore. Chronométrez la première phrase, ici et à chaque appel : moins de 3 secondes.
+- [ ] **Le premier appel, en français.** Tapez 0, écoutez, puis 1. Posez une question simple. Dites ensuite « humain », puis de quoi il s'agit, et « oui » quand la ligne relit la demande : elle donne un numéro de dossier, à noter. Dans `/admin`, n'y répondez pas encore. Chronométrez la première phrase, ici et à chaque appel : 3 secondes d'ordinaire ; au-delà, une phrase d'attente doit s'entendre avant 4 secondes. Pour savoir où passe le temps : `docker logs --since 10m brumesh-origin 2>&1 | grep 'Support telephone: answer'`. ElevenLabs y ajoute environ une seconde (fin de phrase de l'appelant, voix).
 - [ ] **Avant de rappeler, regardez chez les fournisseurs.** Dans l'historique de l'agent chez ElevenLabs :
   - « C'est bien cela ? » y est avec son point d'interrogation : la ligne ne compte un oui qu'après une question entendue jusqu'à ce signe. S'il manque, elle marche encore, mais elle lit chaque demande deux fois avant de la noter ;
   - votre numéro n'est nulle part, seulement celui de la ligne ;

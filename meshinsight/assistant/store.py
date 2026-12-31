@@ -43,6 +43,7 @@ class Store:
     def __init__(self, path):
         self.path = Path(path)
         self.schema = database.schema_for(path)
+        self.pool = self.schema and database.Pool(self.schema, most=4)       # a call on the telephone asks six times before its answer begins
         if self.schema:
             import psycopg
             with psycopg.connect(environ["MESHINSIGHT_POSTGRES_DSN"], connect_timeout=10) as db:
@@ -55,7 +56,7 @@ class Store:
                 db.executescript(SCHEMA)
 
     def connect(self):
-        return database.Postgres(self.schema) if self.schema else sqlite3.connect(self.path, timeout=10)
+        return self.pool.connect() if self.schema else sqlite3.connect(self.path, timeout=10)
 
     # --- small states: resolved model, kill switch, pending batch, published insights ---
 

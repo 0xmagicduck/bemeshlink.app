@@ -10,7 +10,7 @@ import sqlite3
 import threading
 import time
 import unittest
-from contextlib import closing, redirect_stdout
+from contextlib import closing, redirect_stderr, redirect_stdout
 from http.server import ThreadingHTTPServer
 from io import StringIO
 from unittest import mock
@@ -537,7 +537,7 @@ class TalkTests(Line):
         self.talking(form("Je vous passe Bram pour votre répéteur.", to="bram"), LOOK, form("[[bbbbbbbb]] est probablement en panne : silencieux depuis 7 h. Vérifiez son alimentation."),
                      form("Je vous passe Inès pour l’alerte.", to="ines"), form("Ouvrez la page du répéteur sur bemeshlink.app."))
         spoken, bye = self.hears("Mon répéteur BE-BRU-DOWN ne répond plus.")
-        self.assertEqual((spoken, bye), ([("LotteFR", "Je vous passe Bram pour votre répéteur."), ("BramFR", "Ici Bram, une autre IA de l’équipe."), ("BramFR", "Je regarde..."),
+        self.assertEqual((spoken, bye), ([("LotteFR", "Je vous passe Bram pour votre répéteur."), ("BramFR", "Ici Bram, une autre IA de l’équipe."), ("BramFR", phone.LOOK["fr"]),
                                           ("BramFR", "BE BRU DOWN est probablement en panne : silencieux depuis 7 heures."), ("BramFR", "Vérifiez son alimentation.")], False))
         self.assertEqual((self.call_row("agent"), self.team_.presence()["busy"]), (("bram",), ["bram"]))
         first, second, third = self.claude.calls
@@ -547,7 +547,7 @@ class TalkTests(Line):
         spoken, _ = self.hears("Merci. Comment être prévenu ?")
         self.assertEqual([voice for voice, _ in spoken], ["BramFR", "InesFR", "InesFR"])
         self.assertIn("<evidence>\nfind_relays", self.sent())           # what was looked up stays with the call
-        self.assertIn("Lotte: Je vous passe Bram pour votre répéteur.Bram: Ici Bram, une autre IA de l’équipe. Je regarde...", self.sent())
+        self.assertIn(f"Lotte: Je vous passe Bram pour votre répéteur.Bram: Ici Bram, une autre IA de l’équipe. {phone.LOOK['fr']}", self.sent())
 
     def test_three_hand_overs_and_no_more(self):
         self.talking(form("Bram prend la ligne.", to="bram"), form("Inès prend la ligne.", to="ines"), form("Victor prend la ligne.", to="victor"), form("Je vous passe Bram.", to="bram"),
@@ -681,7 +681,27 @@ class TalkTests(Line):
             self.assertIn(first, [f"<LotteFR>{words}</LotteFR> " for words in phone.FILL["fr"]])
             self.claude.gate.set()
             self.assertIn("<LotteFR>Oui.</LotteFR>", response.read().decode())
-        self.assertLess(phone.FILL_S, 2)
+        self.assertLess(phone.FILL_S, 3)
+
+    def test_what_fills_a_silence_is_long_enough_to_be_spoken_at_once(self):
+        """ElevenLabs keeps short words until others follow: « Voyons... » was heard with the answer, 4 to 11 seconds late."""
+        for lang in LANGS:
+            for words in (*phone.FILL[lang], phone.LOOK[lang], phone.ALARM[lang]):
+                self.assertGreaterEqual(len(words), phone.SPOKEN, words)
+                self.assertEqual(guard.blocked(phone.HELP.sub("", words)), [], words)
+        with mock.patch.object(phone, "FILL_S", 0.05):
+            self.talking(form("Je vous passe Bram.", to="bram"), LOOK, form("Rien à signaler."))
+            self.claude.gate = threading.Event()
+            self.talk.append({"role": "user", "content": "Et mon répéteur ?"})
+            response, first = self.begin()
+            self.assertIn(first, [f"<LotteFR>{words}</LotteFR> " for words in phone.FILL["fr"]])
+            with redirect_stderr(StringIO()) as log:
+                self.claude.gate.set()
+                answer = response.read().decode()
+                self.wait(lambda: "over after" in log.getvalue())
+        self.assertIn("Rien à signaler.", answer)
+        self.assertIn(f"<BramFR>{phone.LOOK['fr']}</BramFR>", answer)       # after a hand-over nothing else fills the search
+        self.assertRegex(log.getvalue(), r"Support telephone: answer \d+, the model asked after \d+\.\d s, first words after \d+\.\d s, over after \d+\.\d s\n")
 
     def test_somebody_in_danger_hears_where_to_call_whatever_the_state_of_the_line(self):
         for words, lang, answer in (("mon père est blessé", "fr", phone.DANGER), ("je veux en finir", "fr", phone.DISTRESS), ("he's unconscious", "en", phone.DANGER), ("ik wil er een eind aan maken", "nl", phone.DISTRESS)):
@@ -727,7 +747,7 @@ class TalkTests(Line):
                                         ("il est tout bleu", phone.DANGER, form(phone.DANGER["fr"], letter=EndTests.LETTER)), ("à quoi bon", phone.DISTRESS, form(phone.DISTRESS["fr"]))):
             with self.subTest(words):
                 self.talking(*script, APIStatus(500), APIStatus(500))
-                self.assertEqual(" ".join(said_ for _, said_ in self.hears(words)[0]), warning["fr"])
+                self.assertEqual(" ".join(said_ for _, said_ in self.hears(words)[0]), phone.ALARM["fr"] if "échelle" in words else warning["fr"])
                 self.assertEqual(self.hears("...")[0], [("LotteFR", warning["fr"])])       # a silence: an empty turn, then our own answer last
                 self.assertEqual(self.chat(self.talk), (f"<LotteFR>{warning['fr']}</LotteFR> ", False))
                 self.assertEqual(self.hears("je suis tout seul dans le jardin avec lui"), ([("LotteFR", warning["fr"])], False))       # the model fails: no letter
@@ -790,7 +810,8 @@ class TalkTests(Line):
                 self.hears("mon répéteur n'apparaît plus")
                 self.hears("oui")           # a letter that is approved goes too
                 spoken = ([("Lotte" + lang.upper(), warning[lang])], False)
-                self.assertEqual(self.hears(words), spoken)
+                fell = "fell" in words or "tombé" in words      # an agent looks at it too
+                self.assertEqual(self.hears(words), ([(spoken[0][0][0], phone.ALARM[lang])], False) if fell else spoken)
                 self.assertEqual(self.hears(age), spoken)
                 calls = len(self.claude.calls)
                 self.shut("budget")
@@ -803,7 +824,7 @@ class TalkTests(Line):
 
     def test_a_child_in_danger_is_never_hung_up_on(self):
         self.talking()
-        self.assertEqual(self.hears("mon papa est tombé de l'échelle, j'ai dix ans"), ([("LotteFR", phone.DANGER["fr"])], False))       # said once
+        self.assertEqual(self.hears("mon papa est tombé de l'échelle, j'ai dix ans"), ([("LotteFR", phone.ALARM["fr"])], False))       # by the program alone
         self.assertEqual(self.hears("oui"), ([("LotteFR", phone.DANGER["fr"])], False))
         self.talking()
         self.hears("j'ai neuf ans et mon père ne respire plus")       # both at once
@@ -834,7 +855,7 @@ class TalkTests(Line):
 
     def test_no_letter_is_announced_to_somebody_who_was_told_to_call(self):
         self.talking(form("Je transmets.", letter=EndTests.LETTER), form(""))
-        self.assertEqual(self.hears("mon père est tombé de l'échelle")[0], [("LotteFR", phone.DANGER["fr"])])
+        self.assertEqual(self.hears("mon père est tombé de l'échelle")[0], [("LotteFR", phone.ALARM["fr"])])
         self.assertIn("“Je transmets.”", self.claude.calls[1]["messages"][-1]["content"])
         self.hears_nothing_more()
 
@@ -843,7 +864,7 @@ class TalkTests(Line):
                             ("My repeater is choking on the traffic.", "en"), ("I’m dying here, nothing works on this T-Deck.", "en"), ("Help! Help me! It won’t start.", "en")):
             with self.subTest(words):
                 self.talking(*(form("Voyons cela.") for _ in range(2)))
-                self.assertEqual(self.hears(words)[0], [("Lotte" + lang.upper(), phone.DANGER[lang]), ("LotteFR", "Voyons cela.")])
+                self.assertEqual(self.hears(words)[0], [("Lotte" + lang.upper(), phone.ALARM[lang]), ("LotteFR", "Voyons cela.")])
                 self.assertEqual(self.hears(words)[0], [("LotteFR", "Voyons cela.")])
 
     def test_nobody_in_danger_is_offered_a_letter(self):
@@ -860,7 +881,7 @@ class TalkTests(Line):
 
     def test_a_technical_question_with_such_a_word_gets_the_sentence_once_and_its_answer(self):
         self.talking(form("Non, MeshCore n’a pas de lien avec le 112."), form("Non plus."), form("Voici.", letter=EndTests.LETTER), form("", letter=EndTests.LETTER))
-        self.assertEqual(self.hears("est-ce que je peux appeler le 112 avec meshcore")[0], [("LotteFR", phone.DANGER["fr"]), ("LotteFR", "Non, MeshCore n’a pas de lien avec le 112.")])
+        self.assertEqual(self.hears("est-ce que je peux appeler le 112 avec meshcore")[0], [("LotteFR", phone.ALARM["fr"]), ("LotteFR", "Non, MeshCore n’a pas de lien avec le 112.")])
         self.assertIn("The program has just told them", self.sent())
         self.assertEqual(self.hears("et appeler les pompiers")[0], [("LotteFR", "Non plus.")])
         self.assertNotIn("The program has just told them", self.sent())
