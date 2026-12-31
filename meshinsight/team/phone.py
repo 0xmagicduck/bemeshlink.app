@@ -345,7 +345,7 @@ UNKNOWN = (404, "unknown", "Unknown endpoint")      # what an address that does 
 
 
 def derive(key, label):
-    """The two other secrets of the line: "gate", with which the gateway signs; "sip", the password it shows to ElevenLabs."""
+    """The two other secrets of the line: "sign", with which the gateway signs; "sip", the password it shows to ElevenLabs."""
     return base64.urlsafe_b64encode(hmac.digest(key.encode(), label.encode(), "sha256")).decode()[:32]
 
 
@@ -484,7 +484,7 @@ class Phone:
             raise ValueError(f"no key of 32 letters and digits or more in the file {PHONE_FILE}, or in the one that MESHINSIGHT_PHONE_KEY_FILE names")
         if not _HOUSE:
             raise ValueError("team/cast.py: HOUSE has lost a heading between which phone.py takes the rules of the line")
-        self.bearer, self.gate = key, derive(key, "gate")
+        self.bearer, self.gate = key, derive(key, "sign")
         self.line = {**team.mind.conf, "prices": {**PRICES, **team.mind.conf["prices"]}, "model": self.conf["model"] or team.mind.conf["model"]}
         own = SimpleNamespace(get=lambda name, default=None: self.mind.store.get(f"phone:{name}", default), put=lambda name, value: self.mind.store.put(f"phone:{name}", value))
         self.models = models.Resolver(team.assistant.client, own, self.line) if self.conf["model"] else team.mind.models

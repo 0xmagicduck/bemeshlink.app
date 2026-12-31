@@ -544,7 +544,7 @@ Les agents peuvent aussi répondre au téléphone, avec un numéro d’OVH, une 
 
 `phone.key` suit la même règle que `mail.key`. Ce qu’il faut faire avant de l’ouvrir, dans l’ordre, la passerelle, les filtres de Cloudflare, les appels d’essai et l’arrêt d’urgence : [deploy/phone/README.md](../phone/README.md). Ce que la ligne dit et garde : [docs/support.md](../../docs/support.md#le-téléphone).
 
-Retirez `phone` de `config.json` avant de remettre une image d’avant la 2.104 : elle refuserait ce réglage et éteindrait toute l’équipe.
+Retirez `phone` de `config.json` avant de remettre une image d’avant la 2.104. Avant la 2.91, toute l’équipe s’éteindrait ; de la 2.91 à la 2.103, la ligne resterait fermée et la page Vie privée nommerait Telnyx.
 
 | Ligne du journal | Ce qu’elle veut dire |
 |---|---|

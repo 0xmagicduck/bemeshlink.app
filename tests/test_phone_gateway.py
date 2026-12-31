@@ -70,7 +70,7 @@ class GatewayTests(Line):
         """A call from its first ring to its end: the Asterisk that carried it."""
         asterisk, said = Asterisk(keys, **more), io.StringIO()
         with contextlib.redirect_stderr(said):
-            gateway.Call(asterisk, asterisk, gateway.derive(KEY, "gate")).run()
+            gateway.Call(asterisk, asterisk, gateway.derive(KEY, "sign")).run()
         self.said = "".join(line for line in said.getvalue().splitlines(True) if '"POST /api/' not in line)       # the site of the test is in this process
         return asterisk
 

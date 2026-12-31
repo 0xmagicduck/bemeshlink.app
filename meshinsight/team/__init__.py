@@ -60,6 +60,7 @@ def settings(cfg):
     line = given.get("phone") or {}
     if not isinstance(line, dict):
         raise ValueError("team.phone must be an object")
+    line = {name: value for name, value in line.items() if name != "telnyx_key"}       # before 2.104; refused, it would turn off the whole team
     suite = given.get("google") or {}
     if not isinstance(suite, dict):
         raise ValueError("team.google must be an object")

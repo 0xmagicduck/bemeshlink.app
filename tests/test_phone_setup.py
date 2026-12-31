@@ -110,7 +110,7 @@ class PhoneSetup(unittest.TestCase):
 
     def test_the_password_is_that_of_the_gateway(self):
         self.assertEqual([script.derive(KEY, "sip") for script in (setup, gateway, phone)], [SIP] * 3)     # made with openssl
-        self.assertEqual(gateway.derive(KEY, "gate"), phone.derive(KEY, "gate"))
+        self.assertEqual(gateway.derive(KEY, "sign"), phone.derive(KEY, "sign"))
 
     def test_alone_it_only_reads(self):
         (self.folder / "phone").unlink()

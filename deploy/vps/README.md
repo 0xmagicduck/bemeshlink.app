@@ -85,7 +85,7 @@ Une seconde machine peut attendre à côté et reprendre tout le site si la prem
 
 Pendant un relais, les pages répondent par une erreur, les paquets envoyés à notre broker sont perdus (la collecte CoreScope se rattrape) et l’analyse en cours est refaite. Il n’y a pas de retour automatique vers la première machine.
 
-Ce que cela ne couvre pas : une panne de PlanetScale, de R2 ou de Cloudflare ; une machine qui atteint la base mais plus Cloudflare (arrêtez-la, l’autre prend le relais) ; une machine coupée de la base seule, qui sert encore une partie des visites jusqu’à ce qu’elle la retrouve.
+Ce que cela ne couvre pas : une panne de PlanetScale, de R2 ou de Cloudflare ; une machine qui atteint la base mais plus Cloudflare (arrêtez-la, l’autre prend le relais) ; une machine coupée de la base seule, qui sert encore une partie des visites jusqu’à ce qu’elle la retrouve ; le téléphone, dont la passerelle ne tourne que sur une machine ([la changer de machine](../phone/README.md#changer-la-passerelle-de-machine)).
 
 ### Préparer la première machine
 

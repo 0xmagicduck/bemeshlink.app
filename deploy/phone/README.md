@@ -22,6 +22,7 @@ L'appel arrive par une ligne SIP **OVH**. La **passerelle**, un petit Asterisk �
 - [Ce que chacun garde](#ce-que-chacun-garde)
 - [Ce que cela coûte](#ce-que-cela-coûte)
 - [Entretenir la passerelle](#entretenir-la-passerelle)
+- [Changer la passerelle de machine](#changer-la-passerelle-de-machine)
 - [Changer un message enregistré](#changer-un-message-enregistré)
 
 ## Ce qu'il faut
@@ -89,7 +90,7 @@ Dans cet ordre. N'allez pas plus loin tant qu'il manque un point : à l'étape 5
    ```
 
    `max_minutes` (durée d'un appel) est aussi dans `setup.py` (`MINUTES`) : changez les deux ensemble. `monthly_minutes` vaut pour toute la ligne, `daily_calls` pour un appelant. Deux limites sont dans le code : 40 minutes en 30 jours pour un appelant, et 40 % du budget de l'équipe, par jour et par mois, pour le téléphone. Au-delà, seul le téléphone ferme ; l'équipe continue à répondre par écrit.
-6. **La vérification et les essais.** La commande de l'étape 1, avec `--check` au lieu de `--apply`, relit tout chez ElevenLabs et sur le site. Tant qu'elle ne répond pas « la ligne est prête », refermez la ligne. Refaites-la après chaque changement dans leur portail ; elle ne dérange pas un appel en cours. Faites ensuite les [appels d'essai](#appels-dessai). Entre deux séances, [refermez la ligne](#fermer-la-ligne-tout-de-suite).
+6. **La vérification et les essais.** La commande de l'étape 1, avec `--check` au lieu de `--apply`, relit tout chez ElevenLabs et sur le site. Tant qu'elle ne répond pas « Tout est comme prévu », refermez la ligne. Regardez aussi `line.sh status`. Refaites-la après chaque changement dans leur portail ; elle ne dérange pas un appel en cours. Faites ensuite les [appels d'essai](#appels-dessai). Entre deux séances, [refermez la ligne](#fermer-la-ligne-tout-de-suite).
 7. **L'ouverture**, quand tous les essais sont passés et les limites remises : seulement alors, donnez le numéro. Mettez aussi à jour la date en tête de la page Vie privée (`meshinsight/web/privacy.*.html`).
 
 **Un numéro déjà utilisé.** Un trunk OVH a son propre numéro : essayez d'abord avec lui. Pour y amener une ligne SIP qui existe : la ligne, Abonnement, « Convertir la ligne en numéro », puis Configuration, « Redirection d'appels » vers le trunk. La conversion a lieu au début du mois suivant et arrête la ligne SIP. La passerelle prend tout numéro qui arrive par le trunk ; seul `--number`, et `number` dans `config.json`, sont à changer.
@@ -135,14 +136,14 @@ Le second jour :
 Du plus rapide au plus complet :
 
 - l'interrupteur « L'équipe IA répond aux demandes » de `/admin`, en dix secondes au plus. Qui appelle entend que la ligne ne peut pas répondre. Le courrier et la page attendent aussi ;
-- `line.sh down` sur la machine de la passerelle : le numéro ne répond plus du tout ;
+- `line.sh down` sur la machine de la passerelle : le numéro ne répond plus du tout. Le site ne le sait pas : la page Support annonce toujours la ligne ouverte. Pour plus de quelques minutes, préférez le point suivant ;
 - `"number": ""` dans `config.json`, puis recréez le conteneur : le numéro quitte la page, et qui appelle entend que la ligne est fermée.
 
 La ligne se ferme aussi d'elle-même quand sa part du budget ou ses minutes du mois sont épuisées ; `/admin` le dit. Le menu joue alors encore : un numéro de dossier donne sa réponse et permet d'effacer sa demande, tout le reste mène au message « fermé », dans la langue de la touche 1, 2 ou 3, sinon dans les trois. En pause, on n'entend que ce message.
 
 Un modèle qui ne répond pas ne ferme rien : la ligne reste ouverte et propose de noter la question, que l'équipe traite par écrit.
 
-Avant de revenir à une version d'avant la 2.104, retirez `phone` de la section `team` : elle refuserait ce réglage et éteindrait toute l'équipe.
+Avant de revenir à une version d'avant la 2.104, retirez `phone` de la section `team`. Avant la 2.91, toute l'équipe s'éteindrait ; de la 2.91 à la 2.103, la ligne resterait fermée et la page Vie privée nommerait Telnyx.
 
 ## Quand la passerelle ne répond pas
 
@@ -196,7 +197,7 @@ Sources, lues le 28 décembre 2026 : [Bot Fight Mode](https://developers.cloudfl
 | | les paroles, le temps de l'appel | effacées quand on raccroche |
 | | la demande laissée à l'équipe, et l'empreinte de son numéro de dossier | comme une demande écrite, `support.retention_days` après sa clôture |
 | | la preuve de l'accord, sans numéro ni nom | 5 ans |
-| Cloudflare | l'adresse des requêtes de la passerelle et d'ElevenLabs, sans rien sur l'appelant | 31 jours |
+| Cloudflare | l'adresse des requêtes de la passerelle et d'ElevenLabs, sans rien sur l'appelant. Leur contenu passe aussi par lui, déchiffré : empreinte, touches, paroles, réponse lue | 31 jours |
 
 Ces durées sont dans les messages enregistrés et sur la page Vie privée. Si l'une change, changez les trois. Rien ne le vérifie pour vous : la touche 0 dit « quatre-vingt-dix jours », ce qui devient faux si vous changez `support.retention_days`.
 
@@ -217,6 +218,15 @@ Prix de décembre 2026, hors taxes, calculés et non mesurés.
 - **Mettre à jour**, une fois par mois et à chaque [avis de sécurité d'Asterisk](https://github.com/asterisk/asterisk/security/advisories) : `line.sh build <nouveau numéro>`, puis `line.sh up <ce numéro>`, et un appel. Un appel en cours est coupé. Pour revenir en arrière : `line.sh up <l'ancien>`. Les paquets viennent d'Alpine 3.25, suivie jusqu'en novembre 2028.
 - **Un défaut connu.** PJSIP 2.17, la bibliothèque SIP de cette version, a des failles publiées en décembre 2026 et pas encore corrigées dans Alpine ; certaines arrêtent le programme à distance. C'est pourquoi le port 5060 n'est ouvert qu'aux adresses d'OVH et le conteneur n'a aucun droit. Docker le relance s'il tombe.
 - **La voix** des réponses lues est faite sur place par [Piper](https://github.com/OHF-Voice/piper1-gpl) (GPL 3). Ses modèles viennent d'enregistrements libres : [SIWIS](https://datashare.ed.ac.uk/handle/10283/2353) en français et [Hi-Fi TTS](https://www.openslr.org/109/) en anglais (CC BY 4.0), Nathalie en néerlandais de Belgique (CC0).
+
+## Changer la passerelle de machine
+
+Elle ne suit pas le site : si sa machine meurt, plus personne ne répond, même quand la [seconde machine](../vps/README.md#deux-machines) a repris le site. Mettez alors `"number": ""` dans `config.json`, le temps de l'installer ailleurs :
+
+1. `line.sh down` sur l'ancienne machine, si elle vit encore : un seul appareil peut être enregistré.
+2. Sur la nouvelle, le pare-feu et la passerelle, comme aux étapes 3 et 4 de [la technique](#ensuite-la-technique), avec sa propre adresse dans `PHONE_ADDRESS`.
+3. `setup.py --apply` avec la nouvelle adresse dans `--gateway` : ElevenLabs n'accepte un appel que de là.
+4. Remettez le numéro, puis `setup.py --check` et un appel.
 
 ## Changer un message enregistré
 

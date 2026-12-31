@@ -33,7 +33,7 @@ CHAT = f"{S.API}/phone/v1/chat/completions"
 LANGS = ("fr", "nl", "en")
 
 
-def sign(raw, stamp=None, key=phone.derive(KEY, "gate")):
+def sign(raw, stamp=None, key=phone.derive(KEY, "sign")):
     """What the gateway sends beside its form (deploy/phone/gateway.py)."""
     stamp = str(int(time.time()) if stamp is None else stamp)
     return {"Content-Type": "application/x-www-form-urlencoded", "X-Line-Time": stamp, "X-Line-Signature": hmac.new(key.encode(), f"{stamp}|".encode() + raw, "sha256").hexdigest()}
@@ -247,7 +247,7 @@ class GateTests(Line):
         kept = json.dumps(self.rows("SELECT * FROM calls") + self.rows("SELECT * FROM phone_consents"))
         self.assertNotIn(CALLER[1:], kept)
         log = self.log.getvalue()
-        for hidden in (CALLER[1:], phone.derive(KEY, "gate"), phone.derive(KEY, "sip"), KEY):
+        for hidden in (CALLER[1:], phone.derive(KEY, "sign"), phone.derive(KEY, "sip"), KEY):
             self.assertNotIn(hidden, log)
 
     def test_whoever_is_not_the_gateway_finds_no_such_address(self):
@@ -1638,6 +1638,7 @@ class ClosedTests(Line):
         read = lambda **more: team.settings({"team": {"phone": more}})["phone"]
         self.assertEqual(read(number=NUMBER, max_minutes=5), {**team.DEFAULTS["phone"], "number": NUMBER, "max_minutes": 5})
         self.assertEqual(team.settings({"team": {}})["phone"]["number"], "")
+        self.assertEqual(read(telnyx_key=""), team.DEFAULTS["phone"])       # of before 2.104: must not turn off the whole team
         for more, why in (({"colour": 1}, "phone.colour"), ({"number": "02 123 45 67"}, "number"), ({"number": 5}, "text"), ({"daily_calls": 0}, "positive"), ({"daily_calls": True}, "positive"),
                           ({"monthly_minutes": 1.5}, "whole"), ({"max_minutes": 1}, "2 or more")):
             with self.assertRaisesRegex(ValueError, why):

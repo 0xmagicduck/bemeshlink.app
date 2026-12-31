@@ -13,7 +13,7 @@
 
 ## Contract
 
-`POST /api/v1/support/phone/call`, form fields: `CallSid`, `Caller` (64 hex, HMAC of the number in E.164; empty when hidden), `At` (`""`, `menu`, `notice`, `erase`, `sure`, `end`), `Digits`, `DialCallStatus` (`completed` or `failed`), `CallStatus=completed` once hung up. Headers `X-Line-Time` and `X-Line-Signature` = hex HMAC-SHA256(`derive(phone.key, "gate")`, time + `|` + body).
+`POST /api/v1/support/phone/call`, form fields: `CallSid`, `Caller` (64 hex, HMAC of the number in E.164; empty when hidden), `At` (`""`, `menu`, `notice`, `erase`, `sure`, `end`), `Digits`, `DialCallStatus` (`completed` or `failed`), `CallStatus=completed` once hung up. Headers `X-Line-Time` and `X-Line-Signature` = hex HMAC-SHA256(`derive(phone.key, "sign")`, time + `|` + body).
 Answer: `<Response>` of `<Play>phone-menu-all-2</Play>`, `<Say language="fr">`, `<Gather action="notice" timeout="6" validDigits="10" numDigits="1">`, `<Dial action="end" timeLimit="360" timeout="20">+32…</Dial>`, `<Reject/>`, `<Hangup/>`.
 SIP leg: user `gate`, password `derive(phone.key, "sip")`.
 

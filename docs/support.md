@@ -326,7 +326,7 @@ Une personne ne peut pas occuper la ligne : 8 appels par jour et 40 minutes en 3
 "phone": {"number": "", "model": "", "max_minutes": 6, "monthly_minutes": 200, "daily_calls": 8}
 ```
 
-`model` vide : celui de l'équipe. Il faut aussi `serve --support-phone` et le fichier `phone.key`. Pour fermer tout de suite, l'interrupteur de l'équipe, qui arrête aussi le courrier et la page ; pour fermer le téléphone seul, `"number": ""` puis recréez le conteneur, ou `line.sh down` sur la machine de la passerelle.
+`model` vide : celui de l'équipe. Il faut aussi `serve --support-phone` et le fichier `phone.key`. Pour fermer tout de suite, l'interrupteur de l'équipe, qui arrête aussi le courrier et la page ; pour fermer le téléphone seul, `"number": ""` puis recréez le conteneur, ou, pour quelques minutes, `line.sh down` sur la machine de la passerelle : la page Support annonce alors toujours la ligne ouverte.
 
 ### Ce qui est gardé d'un appel
 
@@ -373,7 +373,7 @@ Le déploiement remet seul l'image précédente quand le site ne répond pas bie
 
 | Avant la version | Retirez | Sinon |
 |---|---|---|
-| 2.91 | `phone`, section `team` | toute l'équipe s'éteint |
+| 2.104 | `phone`, section `team` | la ligne reste fermée et la page Vie privée nomme Telnyx ; avant la 2.91, toute l'équipe s'éteint |
 | 2.92 | `telegram`, section `support` | le support entier ferme, et les analyses échouent avant de publier le site |
 | 2.94 | `google`, section `team` | toute l'équipe s'éteint |
 | 2.99 | `secretary`, section `support` | comme pour `telegram`. Le nouveau `google.key` marche avec les anciennes versions |

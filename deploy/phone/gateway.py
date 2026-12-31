@@ -30,7 +30,7 @@ VOICES, PACE = Path("/opt/phone/voices"), {"fr": 1, "nl": 1.15, "en": 1}      # 
 
 
 def derive(bearer, label):
-    """As meshinsight/team/phone.py: "gate" signs what we ask the site, "sip" is our password at ElevenLabs."""
+    """As meshinsight/team/phone.py: "sign" signs what we ask the site, "sip" is our password at ElevenLabs."""
     return base64.urlsafe_b64encode(hmac.digest(bearer.encode(), label.encode(), "sha256")).decode()[:32]
 
 
@@ -217,7 +217,7 @@ def main():
         file.write_text(pjsip(), encoding="utf-8")
         os.execvp("asterisk", ["asterisk", "-f"])
     signal.signal(signal.SIGHUP, signal.SIG_IGN)        # Asterisk's way to say that the caller hung up: the site has still to be told
-    Call(sys.stdout, sys.stdin, derive(secret("phone.key"), "gate")).run()
+    Call(sys.stdout, sys.stdin, derive(secret("phone.key"), "sign")).run()
 
 
 if __name__ == "__main__":
