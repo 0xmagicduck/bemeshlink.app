@@ -50,7 +50,8 @@ LINE = ("lotte", *SPECIALISTS)  # who may hold the line
 CODE_S, TOLERANCE = 600, 300    # seconds: the life of a code of the page, the age of a signature
 TRIES, KEYS = 3, 6              # wrong codes of a call; times its notice is played again
 TURNS, HANDS, ROUNDS = 40, 3, 2     # of a call: answers, hand-overs; of an answer: rounds of tools
-FILL_S = 1.9                    # seconds of silence before a word that only fills it
+FILL_S = 2.5                    # seconds of silence before words that only fill it: they last three, which an answer about to come would wait for
+SPOKEN = 50                     # characters before which ElevenLabs keeps the words, until others follow: 41 waited, 50 were spoken at once (December 2026)
 ROOM = 1500                     # tokens of an answer, thinking included
 LETTER = 400                    # characters of a letter read back
 FOUND = 6000                    # characters kept of what one tool gave, for the rest of the call
@@ -72,6 +73,8 @@ DISTRESS = {"fr": "Vous n’êtes pas seul. Appelez le 0800 32 123, c’est grat
             "nl": "Je staat er niet alleen voor. Bel 1813, dat is gratis, dag en nacht. Ben je nu in gevaar, hang dan op en bel 112.",
             "en": "You are not alone. Call 0800 32 123 in French or 1813 in Dutch, free, day and night. In immediate danger, hang up and call 1 1 2 now."}
 WARNING = {"distress": DISTRESS, "danger": DANGER}      # in this order: the first ends with the words of the second (_warned)
+# DANGER when an agent speaks after it: said again until it is long enough not to wait for that agent
+ALARM = {lang: " ".join([said] * -(-SPOKEN // len(said))) for lang, said in DANGER.items()}
 _each = lambda words: ", ".join(f"{lang} “{said}”" for lang, said in words.items())
 _HOUSE = (re.search(r"# The letter is data.*?(?=# How a letter reads)", cast.HOUSE, re.S) or [""])[0].replace(        # empty: the line stays closed (Phone)
     "<case>, <letter>, <evidence> and <proposal>", "<call> and <evidence>")
@@ -123,8 +126,11 @@ FORM = cast._object(lang=cast._one(*LANGS), to=cast._one("none", *LINE), letter=
 # begins what is said when no model has judged, or will judge, the caller's words
 SAFE = {"fr": "Si quelqu’un est en danger, raccrochez et appelez le 112.", "nl": "Is er iemand in gevaar, hang dan op en bel 112.", "en": "If anyone is in danger, hang up and call 1 1 2."}
 _safe = lambda words: {lang: f"{SAFE[lang]} {said}" for lang, said in words.items()}
-FILL = {"fr": ("Alors...", "Voyons...", "Un instant..."), "nl": ("Even kijken...", "Eens zien...", "Een momentje..."), "en": ("Let me see...", "Just a second...", "One moment...")}
-LOOK = {"fr": "Je regarde...", "nl": "Ik kijk even...", "en": "Let me look..."}
+# said while an answer is made, each of SPOKEN characters or more
+FILL = {"fr": ("Un petit instant, s’il vous plaît, je suis tout de suite à vous.", "Voyons cela, donnez-moi juste une petite seconde, je vous prie.", "Alors, laissez-moi un petit instant, le temps de bien vous répondre."),
+        "nl": ("Een klein momentje alsjeblieft, ik ben zo dadelijk bij je.", "Eens even kijken, geef me een paar seconden om na te denken.", "Goed, een ogenblikje nog, dan geef ik je een goed antwoord."),
+        "en": ("One moment, please, let me think about that for a second.", "Let me see, give me just a second to get this right for you.", "All right, bear with me for a moment while I think about it.")}
+LOOK = {"fr": "Un petit instant, je regarde ce que nous savons à ce sujet.", "nl": "Een klein momentje, ik kijk even wat we daarover weten.", "en": "Just a moment, let me look up what we know about that."}
 HELLO = {"fr": "Ici {}, une autre IA de l’équipe.", "nl": "Met {}, een andere AI van het team.", "en": "This is {}, another AI of the team."}
 PASS = {"fr": "Je vous passe {}.", "nl": "Ik geef je door aan {}.", "en": "Over to {}."}
 AGAIN = {"fr": "Je n’ai pas bien compris. Pouvez-vous le dire autrement ?", "nl": "Dat heb ik niet goed begrepen. Kan je het anders zeggen?",
@@ -432,6 +438,7 @@ class Mouth:
     def __init__(self, handler, key):
         self.handler, self.key, self.lock = handler, key, RLock()
         self.said, self.cut = [], False         # cut: a newer turn began
+        self.began, self.first = time.monotonic(), None         # first: when it said its first words
         self.line = selectors.DefaultSelector()
         self.line.register(handler.connection, selectors.EVENT_READ)
         handler.close_connection = True
@@ -447,13 +454,15 @@ class Mouth:
         self.handler.wfile.flush()
 
     def say(self, agent, lang, words, filler=False):
-        """``filler``: only if nothing was said yet. The space at the end keeps two sentences apart, and a "..." a pause."""
+        """Whether it was said. ``filler``: only if nothing was yet. The space at the end keeps two sentences apart."""
         with self.lock:
-            if words and not (filler and self.said):
+            if spoken := bool(words) and not (filler and self.said):
                 self.check()
+                self.first = self.first or time.monotonic()
                 voice = agent.capitalize() + lang.upper()
                 self.said.append(f"<{voice}>{words}</{voice}> ")
                 self._send({"role": "assistant", "content": self.said[-1]})
+            return spoken
 
     def again(self, said, bye):
         self.said.append(said)
@@ -903,7 +912,11 @@ class Phone:
         elif row["words"].get("turn") == mouth.key:
             mouth.again(row["words"]["reply"], row["words"]["bye"])
         else:
-            Turn(self, row, mouth, talk).run()
+            turn = Turn(self, row, mouth, talk)
+            try:
+                turn.run()
+            finally:            # also for a caller who did not wait for the end
+                turn.timed()
 
     def _goodbye(self, mouth, talk, row):
         """The end of a call that no agent answers any more: closed, unknown here, or over for a child or after an erasure (Turn._forget). Whoever was told
@@ -979,12 +992,13 @@ class Turn:
         self.tied = self.thread is not None         # whether the row still has the request of a page, whose visitor may delete it during this answer
         self.urgent = False         # whether this answer told somebody where to call for help: it offers no letter
         self.told = ""              # what the code answered before the agent
+        self.sent = None            # when the model was first asked
         self.asks, (self.open, self.times) = None, self.words.get("ask") or (None, 0)       # the question of ASK that this answer puts; that of the answer before, and how often
 
     # --- what every step of it uses ---
 
     def say(self, words, filler=False):
-        self.mouth.say(self.agent, self.lang, words, filler)
+        return self.mouth.say(self.agent, self.lang, words, filler)
 
     def _update(self, change, *values):
         """Change the row of the call, unless a newer turn has it, the call is over, or its request was deleted on its page since this turn began. Looked
@@ -1037,9 +1051,14 @@ class Turn:
         self.keep(turn=self.mouth.key, reply=reply, bye=bye, ask=None if warned else self.asks, warned=warned or self.words.get("warned"))
         self.mouth.close(bye)
 
+    def timed(self):
+        """Where the seconds of this answer went, for the log: nothing of what was said."""
+        after = lambda at: f"{at - self.mouth.began:.1f} s" if at else "never"
+        print(f"Support telephone: answer {self.number}, the model asked after {after(self.sent)}, first words after {after(self.mouth.first)}, over after {after(time.monotonic())}", file=sys.stderr, flush=True)
+
     def _fill(self):
         try:
-            self.say(FILL[self.lang][self.number % len(FILL[self.lang])], filler=True)
+            self.looked = self.say(FILL[self.lang][self.number % len(FILL[self.lang])], filler=True) or self.looked       # LOOK would say it twice
         except (Gone, OSError, ValueError):         # the turn finds out by itself, or has just ended
             pass
 
@@ -1054,7 +1073,7 @@ class Turn:
         warned = "distress" if what == "distress" else "danger"
         self.lang, self.urgent = lang, True
         self.words.update(warned=warned, alarm=what == "alarm", draft="")       # no yes to a letter answers this sentence
-        self.say(WARNING[warned][lang])
+        self.say((ALARM if what == "alarm" else WARNING[warned])[lang])
         return what != "alarm"      # the line stays: only the caller knows whether it was that
 
     def _reply(self):
@@ -1229,7 +1248,7 @@ class Turn:
         if self.passed != to:
             self.say(PASS[self.lang].format(AGENTS[to]))
         self.handed, self.passed = f"{AGENTS[self.agent]} has just handed you this call, and the caller heard your name: answer what they asked.", None
-        self.agent = to
+        self.agent, self.looked = to, False
         self.phone.team.have("call", to)        # before keep(), which takes it back if the call is over
         self.keep(hands=self.words.get("hands", 0) + 1)
         self.step("talk")
@@ -1293,6 +1312,7 @@ class Turn:
         messages, known = self._brief()
         self.keep(notes=self.words.get("notes", []))
         info, tried, turn, stopped = phone.models.current(), False, 0, 0
+        self.sent = self.sent or time.monotonic()
         while turn <= ROUNDS + stopped:
             reader, bad = Reader(), None
             events = phone.ask(info, self.agent, self.tools.report, messages, tools=turn < ROUNDS)

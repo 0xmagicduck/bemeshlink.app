@@ -17,11 +17,12 @@ import time
 import types
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 from meshinsight import cli, database
 from meshinsight import wardrive as WD
 from meshinsight.api import HEAVY_PER_MINUTE, LIVE_PATH, LIVE_PER_CLIENT, MCP_PATH, Snapshot, serve
+from meshinsight.assistant import store as budget
 from meshinsight.config import DEFAULT_CONFIG
 from meshinsight.decoder import DecodeError
 from meshinsight.mcp import MAX_BATCH, process_request
@@ -110,6 +111,20 @@ class TestDatabaseReconnect(unittest.TestCase):
         far.close()         # the server restarts while nobody asks
         used()
         self.assertEqual([one.closed for one in server.opened], [True, True, True, False])
+
+    def test_the_budget_of_the_assistant_keeps_its_connection(self):
+        """A new one took 0.15 to 0.8 s in production, and an answer on the telephone needs the budget six times."""
+        server, _ = self.open()
+        server.line, far = socket.socketpair()
+        self.addCleanup(server.line.close)
+        self.addCleanup(far.close)
+        server.opened.clear()
+        with patch.object(database, "schema_for", return_value="assistant"), patch.object(server.module, "connect", MagicMock()):
+            store = budget.Store("assistant.db")
+        for _ in range(3):
+            with contextlib.closing(store.connect()) as db, db:
+                db.execute("INSERT INTO t VALUES (?)", (1,))
+        self.assertEqual(len(server.opened), 1)
 
     def test_the_analysis_store_never_does(self):
         server, db = self.open()

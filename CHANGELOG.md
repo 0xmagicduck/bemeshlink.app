@@ -4,6 +4,15 @@ Les changements notables de BeMeshLink (paquet Python `meshinsight`) sont consig
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.104.1 — La ligne téléphonique répond plus vite
+
+Aux premiers appels d’essai, la réponse d’un agent arrivait après 4 à 11 secondes de silence.
+
+- **Mots d’attente.** « Voyons... » partait à temps, mais ElevenLabs garde les mots trop courts jusqu’à la suite : on ne l’entendait qu’avec la réponse. Mesuré : 41 caractères attendent, 50 partent en 0,3 s. Les phrases d’attente en ont maintenant 54 au moins, dans les trois langues. Un agent qui cherche le dit dès qu’il commence ; sinon, une phrase part après 2,5 s sans réponse, car elle en dure trois.
+- **Urgences.** Après « au secours », la consigne d’appeler le 112 est répétée : seule, elle était trop courte et attendait la réponse de l’agent.
+- **Base de données.** Le budget de l’équipe et de Merle ouvrait une connexion à chaque question, 0,15 s d’ordinaire et jusqu’à 0,8 s, six fois avant chaque réponse au téléphone. Il garde maintenant les siennes, comme le support : 0,006 s.
+- **Mesure.** Le journal donne pour chaque réponse le temps avant l’appel au modèle, avant les premiers mots et jusqu’à la fin, sans rien de ce qui est dit ([guide](deploy/phone/README.md#appels-dessai)).
+
 ## 2.104.0 — La ligne téléphonique passe par OVH
 
 Toujours fermée, elle devait passer par Telnyx. Elle passe par une ligne SIP d’OVH et par une passerelle à nous, à installer à part ([guide](deploy/phone/README.md)).
