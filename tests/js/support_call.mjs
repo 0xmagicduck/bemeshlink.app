@@ -1,4 +1,4 @@
-// One call, run by tests/test_support_whole.py: the real server, page, office and /admin; the test plays Telnyx, ElevenLabs and Claude.
+// One call, run by tests/test_support_whole.py: the real server, page, office and /admin; the test plays the gateway, ElevenLabs and Claude.
 import assert from "node:assert/strict";
 import { errors, origin, sleep, text, view, visitor } from "./browser.mjs";
 

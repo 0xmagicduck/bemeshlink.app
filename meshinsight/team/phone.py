@@ -1,6 +1,6 @@
 """The telephone of the team (serve --support-phone): one number, a gate of keys, then the agents aloud. docs/support.md is the owner's guide.
 
-Telnyx carries the call and asks what to play (``Phone._gate``, TeXML): no artificial intelligence, only keys and recordings, until the
+The gateway (deploy/phone/, Asterisk on an OVH line) carries the call and asks what to play (``Phone._gate``, XML): no artificial intelligence, only keys and recordings, until the
 caller has heard who listens and pressed 1. ElevenLabs then hears and speaks, and asks for each sentence (``Phone._line``, an endpoint
 of the OpenAI form): the words come from the agents, over the same tools, budget and guard as in writing. The model proposes words, a
 language, a colleague, a letter, a goodbye; the code decides. There is no Nora on the line: a sentence in which code finds a figure, a name, a
@@ -30,22 +30,22 @@ from itertools import groupby
 from operator import itemgetter
 from threading import Condition, Lock, RLock, Thread, Timer
 from types import SimpleNamespace
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs
 from xml.sax.saxutils import escape, quoteattr
 
-from .. import database, ed25519, history
-from ..api import PUBLIC_ORIGIN, json_body
+from .. import database, history
+from ..api import json_body
 from ..assistant import LANGS as LANGUAGES
 from ..assistant import models, prompt
 from ..assistant.service import Meter, after_fallback
 from ..assistant.store import BudgetReached, Paused, day_of
 from ..assistant.tools import fold
-from ..support import API, HEADERS, LANGS, SECRET, Refused
+from ..support import HEADERS, LANGS, SECRET, Refused
 from . import AGENTS, PHONE_FILE, SPECIALISTS, cast, guard
 from .mind import _passing
 from .office import Dated, _close, _said
 
-NOTICE = "1"                    # version of the recordings (deploy/phone/messages.json): kept with each consent, and in the names of the files
+NOTICE = "2"                    # version of the recordings (deploy/phone/messages.json): kept with each consent, and in the names of the files
 LINE = ("lotte", *SPECIALISTS)  # who may hold the line
 CODE_S, TOLERANCE = 600, 300    # seconds: the life of a code of the page, the age of a signature
 TRIES, KEYS = 3, 6              # wrong codes of a call; times its notice is played again
@@ -54,13 +54,11 @@ FILL_S = 1.9                    # seconds of silence before a word that only fil
 ROOM = 1500                     # tokens of an answer, thinking included
 LETTER = 400                    # characters of a letter read back
 FOUND = 6000                    # characters kept of what one tool gave, for the rest of the call
-LINE_USD = 0.0175               # a minute of Telnyx, both legs, with a margin over its price list (0.014); the voice is in ElevenLabs' monthly plan
 SHARE = 0.4                     # of the team's daily and monthly budget, for the telephone: over it the line closes, and the written team goes on
 CALLER = 40, 30                 # minutes of one caller, in so many days
 REDIALS = 40                    # calls of one caller in a day that only met the menu, "busy" or "closed"
 SEEN = 5                        # seconds that whether the line is open is known for, on the page
 CATEGORY = {"lotte": "help", "bram": "data", "ines": "help", "victor": "privacy"}
-VOICES = {"fr": "Polly.Isabelle-Neural", "nl": "Polly.Lisa-Neural", "en": "Polly.Amy-Neural"}       # for an answer that no recording can hold
 # USD per million tokens (platform.claude.com, December 2026): what models.PRICES does not hold, for team.phone.model
 PRICES = {"claude-sonnet-5-6": {"input": 2.0, "output": 10.0, "cache_read": 0.1, "write_5m": 2.5, "write_1h": 4.0},
           "claude-haiku-5-5": {"input": 0.1, "output": 0.5, "cache_read": 0.01, "write_5m": 0.125, "write_1h": 0.2}}
@@ -343,12 +341,11 @@ SENTENCE = re.compile(r"\s*(\S.*?[.!?…]+(?:\s?[»”\"')])*)(?=\s+[^\sa-zà-ÿ
 STRING = re.compile(r'(?:[^"\\]|\\u[0-9a-fA-F]{4}|\\[^u])*')
 VOICE = re.compile(r"</?([A-Z][a-z]+)(?:FR|NL|EN)>")
 PIECE = re.compile(r"(?:\S.{0,899}(?<=[.!?…])|\S.{0,899})(?=\s|$)")       # of an answer, for one <Say>: up to the end of a sentence if there is one
-ENDED = ("completed", "busy", "no-answer", "canceled", "failed")        # CallStatus of a call that is over
 UNKNOWN = (404, "unknown", "Unknown endpoint")      # what an address that does not exist answers
 
 
 def derive(key, label):
-    """The two other secrets of the line: "gate", the end of the address that Telnyx calls; "sip", the password it shows to ElevenLabs."""
+    """The two other secrets of the line: "sign", with which the gateway signs; "sip", the password it shows to ElevenLabs."""
     return base64.urlsafe_b64encode(hmac.digest(key.encode(), label.encode(), "sha256")).decode()[:32]
 
 
@@ -415,11 +412,11 @@ def _tag(name, *inside, **attributes):
 
 
 def _play(name, lang="all"):
-    return _tag("Play", f"{PUBLIC_ORIGIN}/vendor/phone-{name}-{lang}-{NOTICE}.mp3")
+    return _tag("Play", f"phone-{name}-{lang}-{NOTICE}")
 
 
 def _speak(words, lang):
-    return _tag("Say", escape(words), voice=VOICES[lang], language={"fr": "fr-BE", "nl": "nl-BE", "en": "en-GB"}[lang])
+    return _tag("Say", escape(words), language=lang)       # an answer that no recording can hold: a voice of the gateway's own
 
 
 HANG_UP = _tag("Hangup")
@@ -485,15 +482,9 @@ class Phone:
             raise ValueError("team.phone.number is empty")
         if not re.fullmatch(r"[A-Za-z0-9_-]{32,}", key or ""):
             raise ValueError(f"no key of 32 letters and digits or more in the file {PHONE_FILE}, or in the one that MESHINSIGHT_PHONE_KEY_FILE names")
-        try:
-            self.public = base64.b64decode(self.conf["telnyx_key"], validate=True)
-        except ValueError:
-            self.public = b""
-        if len(self.public) != 32:
-            raise ValueError("team.phone.telnyx_key is not a public key of Telnyx")
         if not _HOUSE:
             raise ValueError("team/cast.py: HOUSE has lost a heading between which phone.py takes the rules of the line")
-        self.bearer, self.gate, self.sip = key, derive(key, "gate"), derive(key, "sip")
+        self.bearer, self.gate = key, derive(key, "sign")
         self.line = {**team.mind.conf, "prices": {**PRICES, **team.mind.conf["prices"]}, "model": self.conf["model"] or team.mind.conf["model"]}
         own = SimpleNamespace(get=lambda name, default=None: self.mind.store.get(f"phone:{name}", default), put=lambda name, value: self.mind.store.put(f"phone:{name}", value))
         self.models = models.Resolver(team.assistant.client, own, self.line) if self.conf["model"] else team.mind.models
@@ -503,11 +494,9 @@ class Phone:
         self.unsigned = 0.0
 
     def serve(self, handler, part):
-        """The requests of the two suppliers. Whoever does not know the secret gets the answer of an address that does not exist."""
-        if handler.command == "POST" and hmac.compare_digest(part.encode("utf-8", "replace"), f"/call/{self.gate}".encode()):
-            asked = parse_qs(urlsplit(handler.path).query)
-            handler._send(200, f'<?xml version="1.0" encoding="UTF-8"?>{_tag("Response", self._gate(handler, asked.get("at", [""])[0]))}'.encode(),
-                          "application/xml; charset=utf-8", False, headers=HEADERS)
+        """The requests of the gateway and of ElevenLabs. Whoever does not know their secret gets the answer of an address that does not exist."""
+        if handler.command == "POST" and part == "/call":
+            handler._send(200, f'<?xml version="1.0" encoding="UTF-8"?>{_tag("Response", self._gate(handler))}'.encode(), "application/xml; charset=utf-8", False, headers=HEADERS)
         elif (handler.command == "POST" and part == "/v1/chat/completions"
               and hmac.compare_digest(handler.headers.get("Authorization", "").encode("utf-8", "replace"), f"Bearer {self.bearer}".encode())):
             self._line(handler)
@@ -599,55 +588,41 @@ class Phone:
 
     # --- the gate: keys and recordings ---
 
-    def _not_telnyx(self, now):
-        """Refuse, and tell the log, once an hour: else a line that never gets past its menu, or not even there, says nothing of why."""
+    def _signed(self, raw, headers, now):
+        """Refuse what the gateway did not sign, and tell the log, once an hour: else a line that never gets to its menu says nothing of why."""
+        stamp = headers.get("X-Line-Time", "")
+        sign = hmac.new(self.gate.encode(), f"{stamp}|".encode() + raw, "sha256").hexdigest()
+        if re.fullmatch(r"\d{1,12}", stamp) and abs(now - int(stamp)) <= TOLERANCE and hmac.compare_digest(sign.encode(), headers.get("X-Line-Signature", "").encode("utf-8", "replace")):
+            return
         if now - self.unsigned > 3600:
             self.unsigned = now
-            print("Support telephone: a request without the signature of Telnyx was refused", file=sys.stderr, flush=True)
+            print("Support telephone: a request without the signature of the gateway was refused", file=sys.stderr, flush=True)
         raise Refused(*UNKNOWN)
 
-    def _signed(self, raw, headers, now):
-        """Whether Telnyx signed this request; False when it is not signed at all."""
-        stamp, signature = headers.get("telnyx-timestamp"), headers.get("telnyx-signature-ed25519")
-        if stamp is None and signature is None:
-            return False
-        try:
-            if abs(now - int(stamp)) <= TOLERANCE and ed25519.verify(self.public, stamp.encode() + b"|" + raw, base64.b64decode(signature, validate=True)):
-                return True
-        except (TypeError, ValueError):
-            pass
-        self._not_telnyx(now)
-
-    def _gate(self, handler, at):
-        """What Telnyx plays next. ``at``: which question a key answers, as our own address says; it is not signed, and the row of the call
-        decides: a request made twice gets the same answer twice."""
+    def _gate(self, handler):
+        """What the gateway plays next. "At" says which question a key answers, and the row of the call decides: a request made twice gets the
+        same answer twice. "Caller" is a fingerprint that the gateway made of the number, which it keeps to itself; empty: a hidden number."""
         size, now = handler.headers.get("Content-Length", ""), time.time()
         if not re.fullmatch(r"\d{1,5}", size) or int(size) > 16384:
             raise Refused(*UNKNOWN)
         raw = handler.rfile.read(int(size))
-        signed = self._signed(raw, handler.headers, now)
+        self._signed(raw, handler.headers, now)
         form = {name: values[0] for name, values in parse_qs(raw.decode("utf-8", "replace")).items()}
-        call, digits, dialed = form.get("CallSid", "")[:200], form.get("Digits", ""), form.get("DialCallStatus")
-        number = form.get("From", "")
-        client = self._hash("caller", number if re.fullmatch(r"\+\d{8,15}", number) else "hidden")
-        over = "CallbackSource" in form and dialed is None and form.get("CallStatus") in ENDED     # the end of <Dial> has these two as well
+        call, at, digits, dialed = form.get("CallSid", "")[:200], form.get("At", ""), form.get("Digits", ""), form.get("DialCallStatus")
+        client = self._hash("caller", form.get("Caller") or "hidden")
+        over = form.get("CallStatus") == "completed"
         if not call:
             raise Refused(*UNKNOWN)
-        if not signed and (digits or dialed or over or at):
-            self._not_telnyx(now)
         shut = self._shut(now, call)
-        if not signed:          # the first request of a call may come so: it reads, and writes nothing
-            with closing(self.store.connect()) as db, db:
-                return self._opening(db, call, client, shut, now)
         with self.book._writing() as db:
             row = self._row(db, call)
             if row is None:
                 if not over and not dialed and self._too_many(db, call, client, now):
-                    return _tag("Reject")
+                    return _tag("Reject")       # not answered
                 db.execute("INSERT INTO calls(call, at, client) VALUES (?,?,?)", (call, now, client))
                 row = self._row(db, call)
             before = row["state"]
-            answer = "" if over or dialed else self._opening(db, call, client, shut, now) if before == "menu" and not digits else self._key(db, row, at, digits, shut, now)
+            answer = "" if over or dialed else self._opening(shut) if before == "menu" and not digits else self._key(db, row, at, digits, shut, now)
             row = self._row(db, call)
         if over or dialed:
             self._finish(call, now, talked=dialed in (None, "completed"))
@@ -679,15 +654,13 @@ class Phone:
         used = db.execute("SELECT COALESCE(SUM(seconds), 0) FROM calls WHERE client=? AND talked>?", (client, now - days * 86400)).fetchone()[0]
         return used > 0 and used + 60 * self.conf["max_minutes"] > 60 * minutes
 
-    def _opening(self, db, call, client, shut, now):
-        if self._too_many(db, call, client, now):
-            return _tag("Reject")       # not answered, and free
+    def _opening(self, shut):
         if shut in ("busy", "pause"):
             return _play("busy" if shut == "busy" else "closed") + HANG_UP
         return self._menu(shut=shut)        # closed for anything else, it still reads an answer and erases a request: neither needs a model (_key)
 
     def _ask(self, at, *plays, **more):
-        return _tag("Gather", *plays, input="dtmf", finishOnKey="#", action=f"{PUBLIC_ORIGIN}{API}/phone/call/{self.gate}?at={at}", **more)
+        return _tag("Gather", *plays, action=at, **more)
 
     def _menu(self, *first, shut=None):
         # the three seconds are between two keys: a code has 6, a file 10, a language one
@@ -702,11 +675,7 @@ class Phone:
         """The caller, handed to ElevenLabs. It is told our own number, never theirs."""
         if not row["consent"]:
             raise Refused(*UNKNOWN)
-        number = self.conf["number"]
-        # shortcut: SIP over TCP, sound unencrypted between the two suppliers; "5061;transport=tls;secure=srtp" once a first call has passed
-        to = _tag("Sip", f"sip:{number}@sip.rtc.elevenlabs.io:5060;transport=tcp", username="gate", password=self.sip, sipRegion="Europe")
-        return _play("thanks", row["lang"]) + _tag("Dial", to, timeLimit=60 * self.conf["max_minutes"], timeout=20, callerId=number, record="do-not-record", ringTone="be",
-                                                   action=f"{PUBLIC_ORIGIN}{API}/phone/call/{self.gate}?at=end")
+        return _play("thanks", row["lang"]) + _tag("Dial", self.conf["number"], action="end", timeLimit=60 * self.conf["max_minutes"], timeout=20)
 
     def _key(self, db, row, at, digits, shut, now):
         call, lang, state = row["call"], row["lang"], row["state"]
@@ -795,7 +764,7 @@ class Phone:
     # --- the end of a call ---
 
     def _finish(self, call, now, talked=True):
-        """Once, whoever says it first (Telnyx, twice, or sweep): the approved letter becomes a request, the rest is forgotten. ``talked``:
+        """Once, whoever says it first (the gateway, twice, or sweep): the approved letter becomes a request, the rest is forgotten. ``talked``:
         whether ElevenLabs picked up."""
         held = None
         with self.book._writing() as db:
@@ -828,8 +797,6 @@ class Phone:
                 self.team.support.tell_owner("Nouvelle demande", held["category"])
         if thread:
             self.team.ring(thread, "step", "thread", work=True)
-        spent = min(longest + 120, now - row["at"])         # last: nothing of the above is done again when this fails
-        self.mind.store.settle("", "phone", [{"model": "telephone", **dict.fromkeys(("input", "write_5m", "write_1h", "cache_read"), 0), "output": round(spent), "usd": spent / 60 * LINE_USD}], now)
 
     def _file(self, db, row, letter, hold, now):
         """Give a request to the team, or leave it to who has it: with the ``letter`` that was approved, or None when only its page was written on."""
@@ -896,8 +863,6 @@ class Phone:
         """One turn of ElevenLabs: the conversation so far, whole, to which we give the next words. Its instructions, tools and model are its
         dashboard's: they are not read. Nothing leaves this method once Mouth has sent its headers: support.py would answer a second time."""
         body = json_body(handler, 262144)
-        if body.get("telnyx_key", self.conf["telnyx_key"]) != self.conf["telnyx_key"]:         # setup.py --check: with another, every call is refused
-            raise Refused(409, "telnyx_key", "team.phone.telnyx_key is not the key of this account")
         asked = body.get("messages")
         talk = _heard(asked)
         key = hashlib.sha256(json.dumps([text for role, text in talk if role == "user"]).encode()).hexdigest()

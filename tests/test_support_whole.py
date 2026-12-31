@@ -1,9 +1,9 @@
 """The support team whole, in headless Chromium: the real ``serve --support-team --support-mail``, the page with its real office, and /admin,
-with a scripted Claude and the mailbox of test_team_mail.py; then the same with ``--support-phone``, and a call whose Telnyx and ElevenLabs are
+with a scripted Claude and the mailbox of test_team_mail.py; then the same with ``--support-phone``, and a call whose the gateway and ElevenLabs are
 played here. Opt-in: MESHINSIGHT_BROWSER_TESTS=1; MESHINSIGHT_SCREENSHOTS keeps the pictures,
 MESHINSIGHT_TEST_POSTGRES takes the DSN of a scratch database, whose schemas "support" and "assistant" are emptied. It takes five minutes and a
 graphics chip: without one the page keeps its picture and never opens the office."""
-import base64
+import hashlib
 import json
 import os
 import re
@@ -31,7 +31,7 @@ from tests.test_assistant import Fake  # noqa: E402
 from tests.test_support_page import CHROMIUM, NODE, chromium  # noqa: E402
 from tests.test_team import LOOK, bram, last, lotte, nora  # noqa: E402
 from tests.test_team_mail import OWN, PASSWORD, Imap, Server, Smtp, message  # noqa: E402
-from tests.test_team_phone import CALLER, CHAT, END, GATE, KEY, NUMBER, PUBLIC, form, sign  # noqa: E402
+from tests.test_team_phone import CALLER, CHAT, END, GATE, KEY, NUMBER, form, sign  # noqa: E402
 from meshinsight import cli  # noqa: E402
 from meshinsight.assistant import models  # noqa: E402
 from meshinsight.assistant.store import Store  # noqa: E402
@@ -134,7 +134,7 @@ class Stage:
         test.addCleanup(folder.cleanup)
         self.work, self.pace, self.seen, self.serving = Path(folder.name), pace, defaultdict(list), None
         cli.main(["--quiet", "--db", str(self.work / "mesh.db"), "analyze", "--out", str(self.work / "site")])
-        line = {"phone": {"number": NUMBER, "telnyx_key": base64.b64encode(PUBLIC).decode()}} if phone else {}
+        line = {"phone": {"number": NUMBER}} if phone else {}
         (self.work / "config.json").write_text(json.dumps({"team": {"mail": {"address": OWN}, **line}}), encoding="utf-8")
         if phone:
             (self.work / "phone.key").write_text(KEY, encoding="utf-8")
@@ -201,13 +201,12 @@ class Stage:
         """What the team spent today, more or less."""
         Store(self.work / "data/support.db").settle("none", "nora", models.unknown_bill("claude-opus-5-6", usd), time.time())
 
-    # --- what Telnyx and ElevenLabs send during a call: their routes are tested in test_team_phone.py ---
+    # --- what the gateway and ElevenLabs send during a call: their routes are tested in test_team_phone.py ---
 
     def gate(self, at="", **more):
-        """Telnyx tells that the call began, that a key was pressed or that it is over: what the caller then hears."""
-        raw, stamp = urlencode({"CallSid": "c1", "From": CALLER, "To": NUMBER, "CallStatus": "in-progress", **more}).encode(), str(int(time.time()))
-        return self.outside(f"{GATE}?at={at}" if at else GATE, raw, **{"Content-Type": "application/x-www-form-urlencoded", "telnyx-timestamp": stamp,
-                            "telnyx-signature-ed25519": base64.b64encode(sign(stamp.encode() + b"|" + raw)).decode()})
+        """The gateway tells that the call began, that a key was pressed or that it is over: what the caller then hears."""
+        raw = urlencode({"CallSid": "c1", "Caller": hashlib.sha256(CALLER.encode()).hexdigest(), "At": at, **more}).encode()
+        return self.outside(GATE, raw, **sign(raw))
 
     def hangup(self, **more):
         return self.gate(**END, **more)

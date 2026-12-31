@@ -762,8 +762,6 @@ class Support:
 
     def _serve(self, handler, part):
         now, address, method = time.time(), network(handler._client()), handler.command
-        if part.startswith("/phone/call/"):     # its end is a secret, and the log keeps the paths, of a line that is closed too
-            handler.path = f"{API}/phone/call/-?{urlsplit(handler.path).query}"
         phone = getattr(self.team, "phone", None)
         if phone and part.startswith("/phone/"):      # its suppliers: their own secrets, and one address for every caller
             phone.serve(handler, part[6:])

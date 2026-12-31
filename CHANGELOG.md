@@ -4,6 +4,16 @@ Les changements notables de BeMeshLink (paquet Python `meshinsight`) sont consig
 
 Chaque entrée nomme le domaine touché, comme le titre du commit. Le détail (motivation, mesures avant/après) se trouve dans le message du commit correspondant.
 
+## 2.104.0 — La ligne téléphonique passe par OVH
+
+Toujours fermée, elle devait passer par Telnyx. Elle passe par une ligne SIP d’OVH et par une passerelle à nous, à installer à part ([guide](deploy/phone/README.md)).
+
+- **Passerelle.** Un Asterisk dans son propre conteneur (`deploy/phone/`) décroche, joue le menu et les messages, et appelle ElevenLabs après la touche 1. Le site lui dit quoi faire ; chaque échange est signé avec la clé de la ligne.
+- **Le numéro de l’appelant reste chez nous.** La passerelle n’en donne au site qu’une empreinte. ElevenLabs ne voit que le numéro de la ligne, et le son lui arrive chiffré.
+- **Réponses lues.** La voix qui lit une réponse à qui rappelle avec son numéro de dossier tourne sur notre serveur. Le texte ne va plus à un fournisseur de voix.
+- **Messages enregistrés.** Ils sont dans la passerelle et plus dans les fichiers publics du site. Celui des droits et la page Vie privée nomment OVH, et l’adresse donnée est celle que l’équipe lit, support@bemeshlink.app.
+- **Réglages.** `telnyx_key` disparaît de `team.phone` ; s’il y est encore, il est ignoré. Avant de revenir à une version plus ancienne, retirez `phone` : la page Vie privée y nomme Telnyx.
+
 ## 2.103.1 — La clé d’ON8AR dans l’en-tête attendu
 
 - **Clé.** La clé d’une source CoreScope (`api_key_env`) part dans `Authorization: Bearer`, comme le demande l’opérateur d’ON8AR, et non plus dans `X-API-Key`. Rien à changer dans la configuration.

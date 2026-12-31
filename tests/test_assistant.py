@@ -295,7 +295,7 @@ class TestTools(Case):
         with nokey.awake(), mock.patch.dict("os.environ", nokey.ADMIN):
             for number in ("", "+3220000000"):
                 found = {(c["source"], c["langs"]) for c in corpus({**DEFAULT_CONFIG, "team": {"phone": {"number": number}}})
-                         if re.search("[Tt]éléphonique|support-phone|Telnyx|ElevenLabs|^(Appeler le support|Naar support bellen|Call support)", c["title"] + c["text"])}
+                         if re.search("[Tt]éléphonique|support-phone|ElevenLabs|^(Appeler le support|Naar support bellen|Call support)", c["title"] + c["text"])}
                 every = {(source, docs.ALL) for source in ("readme", "changelog")} | {(source, (lang,)) for source in ("howto", "privacy") for lang in docs.ALL}
                 self.assertEqual(found - {("news", docs.ALL)} if number else found, every if number else set())
 

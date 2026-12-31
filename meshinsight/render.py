@@ -34,7 +34,6 @@ MAP_ASSETS = {"maplibre": "vendor/maplibre-gl-5.24.2-csp.js", "worker": "vendor/
 OFFICE = {name: f"vendor/{file}" for name, file in json.loads((WEB / "office.json").read_text(encoding="utf-8")).items()
           if (WEB / "vendor" / file).is_file()}
 OFFICE_SCRIPT = WEB / "app" / "office.js"    # built from frontend/src/pages/office
-PHONE = sorted(f"vendor/{file.name}" for file in (WEB / "vendor").glob("phone-*.mp3"))      # what the gate of the telephone plays (team/phone.py)
 
 
 def theme_css(font: bool = True) -> str:

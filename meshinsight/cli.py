@@ -19,7 +19,7 @@ from .archive import restore, snapshot
 from .belgium import REGIONS, configure as configure_region, origin as region_origin
 from .config import enabled_sources, load_config, on_terms
 from .geo import haversine_km
-from .render import (API_PAGES, ESPTOOL, FLASH_PAGES, MAP_ASSETS, OFFICE, PHONE, PRIVACY_PAGES, SOLAR_PAGES, TROPO_PAGES, WEB, dashboard_view, pack, publish_vendor, render, render_404, render_api,
+from .render import (API_PAGES, ESPTOOL, FLASH_PAGES, MAP_ASSETS, OFFICE, PRIVACY_PAGES, SOLAR_PAGES, TROPO_PAGES, WEB, dashboard_view, pack, publish_vendor, render, render_404, render_api,
                      render_flash, render_privacy, render_solar, render_tropo)
 from .store import Store
 
@@ -271,7 +271,7 @@ def cmd_analyze(args, cfg):
                 (stage / name).write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
             else:
                 shutil.copyfile(WEB / name, stage / name)
-        for name in (*MAP_ASSETS.values(), *OFFICE.values(), ESPTOOL, *PHONE):
+        for name in (*MAP_ASSETS.values(), *OFFICE.values(), ESPTOOL):
             shutil.copyfile(WEB / name, stage / name)
         publish_vendor(stage, out)
         for name in (*pwa, *FLASH_PAGES.values(), *SOLAR_PAGES.values(), *PRIVACY_PAGES.values(), "alerts.json", "history.json", "packets.json", "report.json", "dashboard.json", "dashboard.v2.json", "openapi.json", *API_PAGES.values(), "404.html",
