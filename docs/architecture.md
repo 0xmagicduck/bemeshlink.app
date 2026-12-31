@@ -510,7 +510,7 @@ Le nom de ces fichiers suit leur contenu : le navigateur et Cloudflare les garde
 | Page de statut des services | second VPS | [deploy/status/README.md](../deploy/status/README.md) |
 | Workers bénévoles et de confiance | n'importe quelle machine avec Docker | [deploy/compute/README.md](../deploy/compute/README.md) |
 | Accès de l'équipe IA à Google Workspace | réglé depuis l'ordinateur du propriétaire ; rien de ce dossier ne tourne sur le serveur ni n'entre dans l'image | [deploy/google/README.md](../deploy/google/README.md) |
-| Passerelle de la ligne téléphonique | sur le VPS, dans son propre conteneur (Asterisk), lancé à la main ; ElevenLabs se règle depuis l'ordinateur du propriétaire | [deploy/phone/README.md](../deploy/phone/README.md) |
+| Passerelle de la ligne téléphonique | serveur maison, dans son propre conteneur (Asterisk), lancé à la main ; ElevenLabs se règle depuis l'ordinateur du propriétaire | [deploy/phone/README.md](../deploy/phone/README.md) |
 
 Chaque push sur `main` lance `.github/workflows/deploy.yml`, qui rejoue les tests, reconstruit l'image, redémarre l'origine et vérifie le site, avec retour à l'image précédente en cas d'échec. L'historique vit dans PostgreSQL chez PlanetScale et dans R2 (Cloudflare), avec une sauvegarde chaque nuit dans un bucket R2 verrouillé.
 

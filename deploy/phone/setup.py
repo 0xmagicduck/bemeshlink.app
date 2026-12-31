@@ -11,6 +11,7 @@ import argparse
 import base64
 import hashlib
 import hmac
+import ipaddress
 import json
 import os
 import re
@@ -60,7 +61,7 @@ SAID = {
     "call_limits.daily_limit": "le nombre d'appels par jour n'est pas limité comme prévu",
     "call_limits.bursting_enabled": "des appels au double du prix sont possibles",
     "auth.enable_auth": "n'importe qui peut ouvrir une conversation avec l'agent par internet",
-    "inbound_trunk.allowed_addresses": "ElevenLabs accepte des appels d'une autre adresse que celle de la passerelle",
+    "inbound_trunk.allowed_addresses": "ElevenLabs accepte des appels d'autres adresses que celles de --gateway",
     "inbound_trunk.media_encryption": "ElevenLabs accepte un appel dont le son n'est pas chiffré",
     "inbound_trunk.username": "ElevenLabs ne demande pas notre mot de passe à l'appel",
 }
@@ -209,7 +210,7 @@ class Line:
 
     def trunk(self, agent):
         """The number as ElevenLabs knows it: whom it answers (our gateway, with our password), and with which agent."""
-        number, trunk = self.args.number, {"allowed_addresses": [f"{self.args.gateway}/32"], "media_encryption": "required"}
+        number, trunk = self.args.number, {"allowed_addresses": self.args.gateway, "media_encryption": "required"}
         rows = [row for row in self.call("GET", "/v1/convai/phone-numbers") if row["phone_number"] == number]
         if rows and not rows[0]["label"].startswith(NAME):
             self.stop(f"ElevenLabs a déjà le numéro {number}, sous le nom « {rows[0]['label']} » : ce n'est pas ce script qui l'a mis, retirez-le d'abord")
@@ -272,15 +273,17 @@ def main(argv=None):
     parser.add_argument("--phone-key", required=True, metavar="FICHIER", help="clé de la ligne, la même que sur le serveur ; créée si le fichier manque")
     parser.add_argument("--site", default="https://bemeshlink.app", metavar="ADRESSE")
     parser.add_argument("--number", required=True, metavar="+32…", help="numéro de la ligne chez OVH")
-    parser.add_argument("--gateway", required=True, metavar="ADRESSE", help="adresse IPv4 publique de la machine où tourne la passerelle, la seule qu'ElevenLabs écoutera")
+    parser.add_argument("--gateway", required=True, nargs="+", metavar="ADRESSE", help="adresse IPv4 publique de la machine où tourne la passerelle, ou les plages de son fournisseur : ElevenLabs n'écoute personne d'autre")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--apply", action="store_true", help="fait les changements")
     mode.add_argument("--check", action="store_true", help="relit tout, et dit si la ligne est prête")
     args = parser.parse_args(argv)
     if not re.fullmatch(r"\+[1-9]\d{7,14}", args.number):
         parser.error("--number : un numéro complet, comme +3220000000")
-    if not re.fullmatch(r"\d{1,3}(\.\d{1,3}){3}", args.gateway):
-        parser.error("--gateway : une adresse IPv4")
+    try:
+        args.gateway = [str(ipaddress.IPv4Network(address)) for address in args.gateway]
+    except ValueError:
+        parser.error("--gateway : des adresses IPv4, ou des plages comme 192.0.2.0/24")
     if not args.site.startswith("https://"):
         parser.error("--site : une adresse https")
     line = Line(args, bearer(args))

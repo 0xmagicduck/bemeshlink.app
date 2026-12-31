@@ -196,10 +196,10 @@ class StartTests(unittest.TestCase):
         change.start()
         self.addCleanup(change.stop)
 
-    def conf(self, password, **line):
+    def conf(self, password, seen="", **line):
         (self.keys / "line.password").write_text(password + "\n")
         with mock.patch.dict("os.environ", {**self.LINE, **line}):
-            return gateway.pjsip()
+            return gateway.pjsip(seen)
 
     def test_a_password_is_whole_whatever_it_holds(self):
         """As Asterisk reads a line: "=>" before a value that may begin with ">", and a comment from any ";" that has no backslash."""
@@ -210,6 +210,29 @@ class StartTests(unittest.TestCase):
         self.assertIn(f"password => {phone.derive(KEY, 'sip')}\n", said)
         self.assertNotRegex(re.sub(r"(?m)^;.*", "", said), r"[{}]")
         self.assertIn("client_uri = sip:003220000000@sip.test\n", said)
+
+    def test_behind_a_box_elevenlabs_is_told_the_public_address(self):
+        """Asterisk binds the machine's own address; the sound of ElevenLabs is sent to the one it is told."""
+        for seen, told in (("198.51.100.7", "198.51.100.7"), ("", "192.0.2.1")):
+            said = self.conf("abc", seen)
+            self.assertEqual(re.findall(r"(?m)^bind = (.*)$", said), ["192.0.2.1:5060", "192.0.2.1:5061"])
+            self.assertEqual(re.findall(r"(?m)^external_signaling_address = (.*)$", said), [told])
+            self.assertEqual(re.findall(r"(?m)^media_address = (.*)$", said), ["192.0.2.1", told])
+
+    def test_only_an_ipv4_address_is_taken_from_the_site(self):
+        for answer, seen in ((b"fl=1\nip=198.51.100.7\nts=2\n", "198.51.100.7"), (b"ip=2001:db8::1\n", ""), (b"ip=1.2.3.4;x\n", ""), (b"<html>", ""), (b"\xff", ""), (OSError(), "")):
+            with mock.patch("http.client.HTTPSConnection") as edge:
+                edge.return_value.getresponse.return_value.read.side_effect = [answer]
+                self.assertEqual(gateway.public(), seen)
+
+    def test_an_address_that_changed_starts_the_gateway_again(self):
+        """Not for an answer that is missing, nor for one that is not confirmed at once."""
+        answers = ["old", "", "new", "old", "new", "", "new", "new"]
+        with mock.patch.object(gateway, "public", lambda: answers.pop(0)), mock.patch("time.sleep") as slept, mock.patch("subprocess.run") as run, contextlib.redirect_stderr(io.StringIO()) as said:
+            gateway.watch("old")
+        self.assertEqual((answers, slept.call_count), ([], 4))
+        run.assert_called_once_with(["asterisk", "-rx", "core stop when convenient"], check=True)
+        self.assertNotIn("new", said.getvalue())
 
     def test_what_is_missing_is_said_without_a_secret(self):
         for password, line in (("abc", {"PHONE_USER": ""}), ("s3cret word", {}), ("s3cret\nmax_retries = 1", {})):
