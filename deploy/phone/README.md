@@ -16,6 +16,7 @@ L'appel arrive par une ligne SIP **OVH**. La **passerelle**, un petit Asterisk �
 - [Ce qu'il faut](#ce-quil-faut)
 - [Mise en service](#mise-en-service) : [les papiers et les comptes](#dabord-sans-rien-installer), puis [la technique](#ensuite-la-technique)
 - [Appels d'essai](#appels-dessai)
+- [Prendre les appels sur son mobile](#prendre-les-appels-sur-son-mobile)
 - [Quand la passerelle ne répond pas](#quand-la-passerelle-ne-répond-pas)
 - [Fermer la ligne tout de suite](#fermer-la-ligne-tout-de-suite)
 - [Cloudflare](#cloudflare)
@@ -105,7 +106,7 @@ Comptez environ 3 $, deux jours et deux téléphones.
 **Levez d'abord les limites**, sinon la ligne vous refuse en cours de route. Dans la section `team` de `config.json`, mettez `"daily_usd": 20` et, sous `phone`, `"daily_calls": 100`, puis recréez le conteneur ; les 30 $ par mois ne bougent pas. Avec les réglages d'origine, elle refuse le neuvième appel d'un même numéro en 24 heures, et elle ferme pour la journée quand le téléphone a coûté 1,50 $. Deux limites ne se règlent pas là :
 
 - après 34 minutes de conversation en 30 jours, un numéro n'entend plus que « fermé », alors que `/admin` dit la ligne ouverte (40 minutes au plus, un appel entier compris). D'où le second téléphone ;
-- ElevenLabs prend 20 appels par jour, pour toute la ligne ; ensuite, la touche 1 mène au message « fermé ». Un essai se refait souvent, d'où les deux jours.
+- ElevenLabs prend 30 appels par jour, pour toute la ligne ; ensuite, la touche 1 mène au message « fermé ». Un essai se refait souvent, d'où les deux jours.
 
 **À la fin, remettez `"daily_usd": 5` et `"daily_calls": 8`** et recréez le conteneur.
 
@@ -132,6 +133,24 @@ Le second jour :
 - [ ] **Le numéro de dossier du premier appel**, tapé au menu : la réponse n'est pas encore prête. Répondez à cette demande dans `/admin`, puis fermez la ligne avec `"monthly_minutes": 1` et recréez le conteneur. Rappelez et tapez le numéro : votre réponse est lue, par la voix de la passerelle. Tapez 9, puis encore 9 : la demande disparaît de `/admin`. Un dernier appel, touche 1 : le message « fermé », en français seulement. Remettez `"monthly_minutes": 200`.
 - [ ] **Le surlendemain**, chez ElevenLabs : les textes des appels ont disparu.
 
+## Prendre les appels sur son mobile
+
+Facultatif. Qui dit « humain » à l'agent vous est passé, aux heures que vous choisissez ([ce qui se passe](../../docs/support.md#prendre-un-appel-vous-même)). Il faut une **seconde ligne SIP** : une ligne individuelle d'OVH suffit, car c'est une personne qui y répond. Le trunk ne convient pas, la passerelle y est déjà enregistrée.
+
+1. **Chez OVH**, coupez le répondeur et les renvois de cette seconde ligne.
+2. **Sur le mobile**, une application de téléphone SIP avec les identifiants de la seconde ligne : utilisateur `0032…`, domaine, mot de passe SIP. Sur iPhone, il en faut une qui réveille le téléphone par une notification, sinon elle ne sonne pas quand elle est fermée : [Groundwire](https://acrobits.net/groundwire/), payante, le fait. Son éditeur garde pour cela une connexion à la ligne à votre place, donc avec son mot de passe : ne lui donnez que cette seconde ligne, jamais le trunk. Dans l'application, réglez les appels entrants sur « Push ». Appelez la ligne depuis un autre téléphone, application fermée : elle doit sonner.
+3. **Sur la passerelle**, ajoutez le numéro à `phone.env`, puis `line.sh up` :
+
+   ```sh
+   PHONE_PERSON=+3220000001
+   ```
+
+   C'est le seul numéro qu'elle puisse appeler. Le site dit quand, jamais qui.
+4. **Sur le site**, `"person": "12-21"` sous `phone`, dans `config.json`, puis recréez le conteneur.
+5. **Essayez** : dites « humain », laissez sonner, et l'agent doit revenir. Recommencez, décrochez et tapez 1. Puis décrochez sans rien taper.
+
+L'appel vers la seconde ligne part du trunk : regardez sur la première facture s'il est compté.
+
 ## Fermer la ligne tout de suite
 
 Du plus rapide au plus complet :
@@ -157,7 +176,7 @@ Avant de revenir à une version d'avant la 2.104, retirez `phone` de la section 
 | ElevenLabs refuse l'appel, ou on n'entend pas l'agent, alors que tout marchait | [L'adresse publique a changé](#quand-ladresse-publique-change) : attendez deux minutes, puis vérifiez les plages |
 | `Registered`, mais aucun appel n'arrive | Un renvoi ou le répondeur est actif chez OVH, ou les appels viennent d'une adresse qui n'est pas dans `asterisk/pjsip.conf` |
 | L'appelant entend « fermé » dès le début, et `Telephone gateway: HTTPError` | Le site refuse la passerelle : pas la même `phone.key`, plus de cinq minutes d'écart d'horloge, ligne fermée ou Cloudflare |
-| « Fermé » après la touche 1 | ElevenLabs refuse l'appel : `setup.py --check` |
+| « Fermé » après la touche 1 | ElevenLabs refuse l'appel : `setup.py --check`. Ou la passerelle est d'avant la 2.105 : l'agent attend d'elle sa première phrase (`X-Hello`), mettez-la à jour |
 | `the end of a call was not told` | Le site était absent quand l'appelant a raccroché. Il ferme l'appel lui-même un peu plus tard |
 
 Rien ne vous prévient quand la ligne n'est plus enregistrée : Docker montre alors le conteneur `unhealthy`, sans le relancer.
@@ -217,6 +236,7 @@ Prix de décembre 2026, hors taxes, calculés et non mesurés.
 
 ## Entretenir la passerelle
 
+- **Passer à la 2.105**, dans cet ordre, ligne fermée : le site, la passerelle (`line.sh build`, `up`), puis `setup.py --apply`. Depuis, la première phrase de l'agent vient du site, par la passerelle : sans elle, ElevenLabs refuse l'appel. Pour revenir en arrière, remettez d'abord l'agent avec le `setup.py` d'avant, et retirez `person` de `config.json` : une version plus ancienne éteindrait toute l'équipe.
 - **Mettre à jour**, une fois par mois et à chaque [avis de sécurité d'Asterisk](https://github.com/asterisk/asterisk/security/advisories) : `line.sh build <nouveau numéro>`, puis `line.sh up <ce numéro>`, et un appel. Un appel en cours est coupé. Pour revenir en arrière : `line.sh up <l'ancien>`. Les paquets viennent d'Alpine 3.25, suivie jusqu'en novembre 2028.
 - **Un défaut connu.** PJSIP 2.17, la bibliothèque SIP de cette version, a des failles publiées en décembre 2026 et pas encore corrigées dans Alpine ; certaines arrêtent le programme à distance. C'est pourquoi le port 5060 n'est ouvert qu'aux adresses d'OVH et le conteneur n'a aucun droit. Docker le relance s'il tombe.
 - **La voix** des réponses lues est faite sur place par [Piper](https://github.com/OHF-Voice/piper1-gpl) (GPL 3). Ses modèles viennent d'enregistrements libres : [SIWIS](https://datashare.ed.ac.uk/handle/10283/2353) en français et [Hi-Fi TTS](https://www.openslr.org/109/) en anglais (CC BY 4.0), Nathalie en néerlandais de Belgique (CC0).

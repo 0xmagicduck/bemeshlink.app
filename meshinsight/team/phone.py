@@ -9,6 +9,8 @@ rest stands on what the agents are told. A letter that the caller approved aloud
 Whoever may be in danger or in distress hears where to call before anything else, whatever the state of the line (URGENT); and because
 no list of words is whole, what the line says when no model has judged the caller's words begins with the emergency number (SAFE).
 What cannot be undone is asked first, and done on a yes that is nothing but a yes (ASK).
+Who wants a person may get one (team.phone.person): ElevenLabs leaves, the gateway rings the owner's telephone, and calls ElevenLabs again if
+nobody takes the call (Turn._person, Phone._after).
 
 The tables are in support.py: SCHEMA. The row of a call says where it stands, never the address of a request nor what a supplier claims.
 """
@@ -57,6 +59,7 @@ LETTER = 400                    # characters of a letter read back
 FOUND = 6000                    # characters kept of what one tool gave, for the rest of the call
 SHARE = 0.4                     # of the team's daily and monthly budget, for the telephone: over it the line closes, and the written team goes on
 CALLER = 40, 30                 # minutes of one caller, in so many days
+RINGS, TALKS = 25, 1800         # seconds: how long the telephone of the owner rings, and the longest conversation with them
 REDIALS = 40                    # calls of one caller in a day that only met the menu, "busy" or "closed"
 SEEN = 5                        # seconds that whether the line is open is known for, on the page
 CATEGORY = {"lotte": "help", "bram": "data", "ines": "help", "victor": "privacy"}
@@ -108,8 +111,8 @@ This comes before everything else, whatever words they use and whatever the call
 # The form of an answer
 Bram has every tool; Inès has search_site, find_relays, relay and reach; Victor has search_site, find_relays and relay; Lotte has none. What <evidence> already holds needs no tool. Otherwise look it up, several tools at once if needed: one round is nearly always enough. Write nothing before a tool call. Then fill in, in this order:
 - "lang": the language of the caller's last words, "fr", "nl" or "en"; another language, or no telling: the language you are given.
-- "to": the colleague who has to take the line ("lotte", "bram", "ines", "victor"), or "none". Hand over when the question is of another desk and you cannot answer it from what is in front of you. "say" is then one short sentence that tells the caller who takes over and for what, without an answer nor a question.
-- "letter": empty, nearly always. A letter is a request that the team treats in writing after the call. Propose one when only the publisher can settle it (an account, wrong data about somebody, a complaint, a right they use, a person wanted), or when you searched and found nothing solid. It is then the whole request, as the caller would write it, in their language and in the first person: 350 characters at most, facts that they told you, their words for places and names. First ask what is missing, if anything is. The program reads it to the caller and asks whether it is right: "say" then only leads to it in one sentence, or is empty. Never for something you answered.
+- "to": the colleague who has to take the line ("lotte", "bram", "ines", "victor"), or "none". Or "person", only when the caller asks to speak with a human being: "say" is then empty, and the program looks for one or says that none is free. Hand over when the question is of another desk and you cannot answer it from what is in front of you. "say" is then one short sentence that tells the caller who takes over and for what, without an answer nor a question.
+- "letter": empty, nearly always. A letter is a request that the team treats in writing after the call. Propose one when only the publisher can settle it (an account, wrong data about somebody, a complaint, a right they use), or when you searched and found nothing solid. It is then the whole request, as the caller would write it, in their language and in the first person: 350 characters at most, facts that they told you, their words for places and names. First ask what is missing, if anything is. The program reads it to the caller and asks whether it is right: "say" then only leads to it in one sentence, or is empty. Never for something you answered.
 - "bye": "yes" only when the caller says goodbye, or that they need nothing else; "say" is then your goodbye. "minor" when the caller says, in whatever words, that they are themselves under eighteen (their age, their class at school): "say" is then empty, and the program tells them that this line is for adults, erases the call and hangs up. A child they speak of, or years of experience, is not that. Otherwise "no".
 - "say": what you say now.
 
@@ -118,7 +121,7 @@ _LOTTE = """# Who you are
 You are Lotte, reception. Quick and warm: you hear at once what somebody wants. You answer yourself what the digest and the vocabulary settle: whether the network works, what MeshCore is, the Belgian radio settings, how to begin, what this line is for. Everything else belongs to a colleague: hand over at once, without asking what the colleague will ask again, and never offer to look something up: you cannot. If you cannot tell what somebody wants, ask one short question. For something that is neither MeshCore, LoRa radio nor this site, say in one sentence what this line is for."""
 ROLE = {"lotte": _LOTTE, **{agent: cast.ROLE[agent].split("\n\n# Your work")[0] for agent in SPECIALISTS}}
 TOOLS = cast.TOOLS["bram"]      # the same list for all, so that the whole line shares one cache; _look() refuses what is not of a desk
-FORM = cast._object(lang=cast._one(*LANGS), to=cast._one("none", *LINE), letter=cast.TEXT, bye=cast._one("no", "yes", "minor"), say=cast.TEXT)
+FORM = cast._object(lang=cast._one(*LANGS), to=cast._one("none", "person", *LINE), letter=cast.TEXT, bye=cast._one("no", "yes", "minor"), say=cast.TEXT)
 
 
 # --- what the code says itself ---
@@ -155,9 +158,12 @@ ELSE = {"fr": "Autre chose ?", "nl": "Nog iets?", "en": "Anything else?"}
 YES_AI = {"fr": "Oui, je suis une intelligence artificielle, comme toute l’équipe.", "nl": "Ja, ik ben een AI, zoals het hele team.", "en": "Yes, I am an AI, like the whole team."}
 NO_AI = {"fr": "Non, je suis une intelligence artificielle, comme toute l’équipe.", "nl": "Nee, ik ben een AI, zoals het hele team.", "en": "No, I am an AI, like the whole team."}
 OR_PERSON = {"fr": "Si vous préférez une personne, dites « humain ».", "nl": "Heb je liever een mens? Zeg dan ‘mens’.", "en": "If you prefer a person, say “human”."}
-PERSON = {"fr": "D’accord. Personne ne décroche sur cette ligne : si quelqu’un est en danger, raccrochez et appelez le 112. Sinon, une personne lira votre demande et y répondra plus tard.",
-          "nl": "Goed. Op deze lijn neemt geen mens op: is er iemand in gevaar, hang dan op en bel 112. Anders leest een mens je aanvraag en antwoordt later.",
-          "en": "All right. No person picks up on this line: if anyone is in danger, hang up and call 1 1 2. Otherwise, a person will read your request and answer it later."}
+WELCOME = "<LotteFR>Bonjour, ici Lotte, une IA.</LotteFR> <LotteNL>Goeiedag!</LotteNL> <LotteEN>Hello!</LotteEN>"      # what ElevenLabs says first (_dial)
+RINGING = {"fr": "J’essaie de vous passer une personne. Restez en ligne.", "nl": "Ik probeer je met een mens door te verbinden. Blijf aan de lijn.",
+           "en": "Let me try to reach a person for you. Please hold."}
+PERSON = {"fr": "Personne n’est disponible au téléphone pour l’instant : si quelqu’un est en danger, raccrochez et appelez le 112. Sinon, une personne lira votre demande et y répondra plus tard.",
+          "nl": "Er is nu geen mens vrij aan de telefoon: is er iemand in gevaar, hang dan op en bel 112. Anders leest een mens je aanvraag en antwoordt later.",
+          "en": "No person is free to talk right now: if anyone is in danger, hang up and call 1 1 2. Otherwise, a person will read your request and answer it later."}
 SUBJECT = {"fr": "De quoi s’agit-il, en quelques mots ?", "nl": "Waarover gaat het, in enkele woorden?", "en": "What is it about, in a few words?"}
 CHILD = _safe({
     "fr": "Cette ligne est réservée aux adultes, alors j’efface ce que vous avez dit. Avec un parent, écrivez-nous sur bemeshlink point app, page Support. Au revoir !",
@@ -308,6 +314,10 @@ SURELY = {"erase": _whole(_SURE + r"|(?:vous pouvez )?(?:l'|la |tout )?(?:effac|
                            # the other words of WORDS, only with the request named: "effacez" alone may be about the call
                            r"|(?:effac|supprim|retir)e[rz]? (?:ma|la|cette) demande|(?:wis|verwijder|schrap) (?:mijn|de|deze|die) aanvraag"
                            r"|(?:delete|erase|withdraw|remove) (?:my|the|this|that) request")}
+# over RINGING: what only agrees to wait, and declines nothing
+HOLDS = re.compile(rf"\W*(?:(?:{_SURE}|parfait|tres bien|ca marche|prima|goed|in orde|perfect|ah|euh|uh|um|h?m+h*|merci(?: beaucoup| bien)?|hoor|graag|bedankt|dank (?:je|u)(?: ?wel)?|please|thanks|thank you(?: very much)?"
+                   r"|j'attends|je patiente|je (?:reste|suis) en ligne|je ne quitte pas|super|entendu|compris|pas de (?:problemes?|soucis?)|ik wacht(?: wel| even)?|ik blijf (?:aan de lijn|hangen|wachten)|is goed|geen probleem"
+                   r"|i(?:'ll| will) (?:wait|hold)(?: on)?|i(?:'m| am) waiting|great|no problem)(?:\W+|$)){1,8}")
 # a no to them: the question is not put again
 NO = {"erase": re.compile(r"\W*(?:non|nee|neen|no|annul\w*|cancel)\b"), "cancel": re.compile(r"\W*(?:non|nee|neen|no)\b")}
 GOODBYE = re.compile(r"\b(?:au revoir|merci|bonne (?:journee|soiree|nuit|fin)|a bientot|c'est tout|rien|c'est bon|non|ciao|tot (?:ziens|later|de volgende)|dank\w*|bedankt|nee|neen|niets|dag|daag"
@@ -631,11 +641,13 @@ class Phone:
                 db.execute("INSERT INTO calls(call, at, client) VALUES (?,?,?)", (call, now, client))
                 row = self._row(db, call)
             before = row["state"]
+            if dialed and not over and (answer := self._after(db, row, at, dialed, now)):
+                return answer
             answer = "" if over or dialed else self._opening(shut) if before == "menu" and not digits else self._key(db, row, at, digits, shut, now)
             row = self._row(db, call)
         if over or dialed:
             self._finish(call, now, talked=dialed in (None, "completed"))
-            return "" if over else HANG_UP if dialed == "completed" or row["turns"] else _play("closed", row["lang"] or "all") + HANG_UP
+            return "" if over else HANG_UP if dialed == "completed" or row["turns"] and not row["words"].get("back") else _play("closed", row["lang"] or "all") + HANG_UP
         if row["thread"]:
             self.team.ring(row["thread"], "step", "thread")
         if row["state"] == "talk" != before:
@@ -680,18 +692,45 @@ class Phone:
         ask = lambda name: self._ask("notice", _play(name, lang), numDigits=1, timeout=6, validDigits="10")
         return ask(first) + ask("notice") + _play("nokey", lang) + HANG_UP
 
-    def _dial(self, row):
-        """The caller, handed to ElevenLabs. It is told our own number, never theirs."""
+    def _dial(self, row, hello=WELCOME):
+        """The caller, handed to ElevenLabs, which begins with ``hello``. It is told our own number, never theirs."""
         if not row["consent"]:
             raise Refused(*UNKNOWN)
-        return _play("thanks", row["lang"]) + _tag("Dial", self.conf["number"], action="end", timeLimit=60 * self.conf["max_minutes"], timeout=20)
+        return _tag("Dial", self.conf["number"], action="end", timeLimit=60 * self.conf["max_minutes"], timeout=20, hello=hello)
+
+    def reachable(self, now):
+        """Whether the telephone of the owner may ring now: team.phone.person, "12-21", in Belgium."""
+        first, _, last = self.conf["person"].partition("-")
+        return bool(first) and int(first) <= datetime.fromtimestamp(now, history.zone(history.TZ)).hour < int(last)
+
+    def _after(self, db, row, at, dialed, now):
+        """What follows a <Dial> when the call goes on: the telephone of the owner once ElevenLabs has left for it, then ElevenLabs again when they did
+        not take the call. "" otherwise. The gateway knows the number of the owner, the site does not."""
+        words = row["words"]
+        if row["state"] != "talk" or not words.get("person") or at not in ("end", "person"):
+            return ""
+        if at == "end":
+            if words.get("back"):
+                return ""
+            if not words.get("rang"):
+                db.execute("UPDATE calls SET words=? WHERE call=?", (json.dumps({**words, "rang": now}, ensure_ascii=False), row["call"]))
+            return _tag("Dial", self.conf["number"], to="person", action="person", timeLimit=TALKS, timeout=RINGS)
+        if dialed == "completed":
+            return ""
+        if not words.get("back"):
+            # the time it rang is not theirs, and two minutes at least are left for a letter
+            talked = max(row["talked"] + now - words.get("rang", now), now - 60 * max(0, self.conf["max_minutes"] - 3))       # the last minute takes no letter
+            kept = {name: value for name, value in words.items() if name not in ("rang", "turn")}
+            db.execute("UPDATE calls SET words=?, talked=? WHERE call=?", (json.dumps({**kept, "back": True, "hold": "person"}, ensure_ascii=False), talked, row["call"]))
+        voice, lang = f"{row['agent'].capitalize()}{row['lang'].upper()}", row["lang"]
+        return self._dial(row, f"<{voice}>{PERSON[lang]} {SUBJECT[lang]}</{voice}>")
 
     def _key(self, db, row, at, digits, shut, now):
         call, lang, state = row["call"], row["lang"], row["state"]
         if state == "done":
             return HANG_UP
         if state == "talk":
-            return self._dial(row)
+            return _play("thanks", lang) + self._dial(row)
         if not shut and self._used_up(db, row["client"], now):
             shut = "minutes"
         if state == "notice":
@@ -707,7 +746,7 @@ class Phone:
             db.execute("UPDATE calls SET state='talk', consent=?, talked=? WHERE call=?", (consent, now, call))
             if row["thread"]:
                 self.store._step(db, row["thread"], "lotte", "talk", now)
-            return self._dial({**row, "consent": consent})
+            return _play("thanks", lang) + self._dial({**row, "consent": consent})
         if at in ("erase", "sure") and row["words"].get("file"):
             return self._erase(db, row, at, digits)
         if at != "menu":
@@ -794,7 +833,7 @@ class Phone:
             elif thread:        # no consent, or not a word: nothing of it stays
                 self.store._delete(db, thread)
             longest = 60 * self.conf["max_minutes"]
-            seconds = min(longest, now - row["talked"]) if row["talked"] and (talked or row["turns"]) else 0
+            seconds = min(longest, row["words"].get("rang", now) - row["talked"]) if row["talked"] and (talked or row["turns"]) else 0
             db.execute("UPDATE calls SET state='done', seconds=?, words='{}', thread=(SELECT id FROM threads WHERE id=?) WHERE call=?", (round(seconds), thread, call))
         if row["state"] == "talk":
             self._changed()
@@ -901,9 +940,15 @@ class Phone:
                 self.turns.notify_all()
 
     def _answer(self, mouth, talk, row):
+        words = row["words"] if row else {}
+        if words.get("back"):       # a new conversation at ElevenLabs: what was said before the telephone of the owner rang
+            talk = [*map(tuple, words.get("before", ())), *talk]
         silent, asked = not talk or talk[-1][0] != "user" or not re.search(r"\w", talk[-1][1]), _asked(talk)
         once = row and asked in SURELY and not _bare(_last(talk)).startswith(_bare(WAIT[row["lang"]]))       # what cannot be undone is asked once more
-        if row is None or row["words"].get("over") or silent and not once and self.closing():
+        if silent and words.get("person") and not words.get("back"):       # the telephone of the owner is about to ring: ElevenLabs has still to leave
+            mouth.say(row["agent"], row["lang"], RINGING[row["lang"]])
+            mouth.close(True)
+        elif row is None or words.get("over") or silent and not once and self.closing():
             self._goodbye(mouth, talk, row)
         elif silent:        # no word of the caller for ten seconds: nothing is said again, but where to call for help, and a question that waits for a yes
             lang, warned = row["lang"], _warned(row["words"].get("reply", ""))
@@ -993,6 +1038,8 @@ class Turn:
         self.urgent = False         # whether this answer told somebody where to call for help: it offers no letter
         self.told = ""              # what the code answered before the agent
         self.sent = None            # when the model was first asked
+        self.held = False           # whether they spoke over RINGING, which stopped it
+        self.wants = False          # whether they asked for a person among other things, which an agent has to judge
         self.asks, (self.open, self.times) = None, self.words.get("ask") or (None, 0)       # the question of ASK that this answer puts; that of the answer before, and how often
 
     # --- what every step of it uses ---
@@ -1028,7 +1075,13 @@ class Turn:
                 self.phone.team.ring(self.thread, "step")
 
     def run(self):
-        phone, sure = self.phone, self._urgent(self.heard)      # before all that can fail
+        phone = self.phone
+        self.held = not self.words.get("back") and self.words.pop("person", False)      # they spoke over RINGING: nothing rings unless this answer says so again
+        try:
+            sure = self._urgent(self.heard)         # before all that can fail
+        finally:
+            if self.held:
+                self.keep()
         phone.team.have("call", self.agent)
         self._update("turns=turns+1")
         fill = Timer(FILL_S, self._fill)
@@ -1083,6 +1136,8 @@ class Turn:
         sure = lambda what: what in SURELY and "?" not in said and SURELY[what].fullmatch(said)
         if sure(asked):
             return self._forget("erase") if asked == "erase" else self._withdraw()
+        if self.held and HOLDS.fullmatch(said):
+            return self._person() or False
         if (fixed := self._fixed(said, closed or late, closed, asked)) is not None:
             return fixed
         if sure(self.open) and not closed and not late:         # they spoke over the question: it is put again
@@ -1094,6 +1149,8 @@ class Turn:
         if closed or late:
             return self._end(CLOSED[self.lang] if closed else f"{OVER[self.lang]} {(OVER_NOTED if words.get('letter') else OVER_ELSE)[self.lang]}")
         while (found := self._think()) and found["bye"] != "minor" and (to := found["to"]) != "none":
+            if to == "person":
+                return self._person() or False
             self._hand(to)
         if found is None:
             return self._unjudged()
@@ -1111,7 +1168,7 @@ class Turn:
         if words.get("draft"):
             self.keep(draft="")
         if not found["said"] and not self.urgent and not self.told:
-            self.say(AGAIN[self.lang])
+            self.say(f"{PERSON[self.lang]} {SUBJECT[self.lang]}" if found["person"] else AGAIN[self.lang])        # asked for once more
         return found["bye"] == "yes" and GOODBYE.search(said) is not None
 
     def _fixed(self, said, mute, closed, asked):
@@ -1130,15 +1187,32 @@ class Turn:
         if what == "child":
             return self._forget(what)
         if what == "person":
-            self.keep(hold="person")
-            self.say(PERSON[lang] if more else f"{PERSON[lang]} {SUBJECT[lang]}")
-            return None if more else False
+            if more and self._may_ring() and (self.held or not mute):       # nothing rings before the rest is read: a danger, a refusal, a question about the radio
+                self.wants = not self.held
+                return None
+            return self._person(more)
         if what == "erase" or what == "cancel" and mine:
             self._ask(what, safe=more and mute)
         else:
             self.told = EARLIER[lang] if what == "cancel" else f"{(NO_AI if what == 'human' else YES_AI)[lang]} {OR_PERSON[lang]}"
             self.say(f"{SAFE[lang]} {self.told}" if more and mute else self.told)
         return None if more and not mute else False
+
+    def _may_ring(self):
+        """Whether the telephone of the owner may ring for this caller: never once they were told where to call for help, nothing may come before that."""
+        return self.phone.reachable(time.time()) and not (self.words.get("warned") or self.words.get("helped"))
+
+    def _person(self, more=False):
+        """For who wants a person: the telephone of the owner rings if it may, once in a call, and ElevenLabs leaves; else a letter, for which their
+        subject is still to be told unless there is ``more`` in what they said."""
+        lang = self.lang
+        if self._may_ring():
+            self.say(f"{SAFE[lang]} {RINGING[lang]}" if more else RINGING[lang])
+            self.keep(person=True, before=self.talk, ask=None)
+            return True
+        self.keep(hold="person")
+        self.say(PERSON[lang] if more else f"{PERSON[lang]} {SUBJECT[lang]}")
+        return None if more else False
 
     def _ask(self, what, safe=False):
         """Put a question of ASK, that the next answer of the caller settles. ``safe``: no model has judged, or will judge, what they said."""
@@ -1170,6 +1244,8 @@ class Turn:
             self.say(f"{SAFE[self.lang]} {UNDONE[self.open][self.lang]} {ELSE[self.lang]}")
         elif alarm:
             self.say(f"{SAFE[self.lang]} {AGAIN[self.lang]}")
+        elif self.wants and self._may_ring():
+            return self._person(True)
         else:
             return self._letter(self._last_words(), unsure=True)
         return False
@@ -1271,6 +1347,8 @@ class Turn:
             end.append('No hand-over is left: "to" is "none".')
         if self.urgent:
             end.append(f"The program has just told them: “{DANGER[self.lang]}” If somebody may really be in danger, add nothing: leave \"say\" empty. If it was only an exclamation or a question about a radio, answer it.")
+        if self.held:
+            end.append('The program was about to ring a person for them, and what they have just said stopped it. If they still want that person, "to" is "person"; if they gave up or speak of something else, answer that.')
         if self.told:
             end.append(f"The program has just told them: “{self.told}” Do not repeat it. Answer the rest of what they said, if something in it needs an answer; else leave \"say\" empty."
                        + (' That question waits for their yes or no: "letter" is empty.' if self.asks else ""))
@@ -1352,11 +1430,13 @@ class Turn:
                 return None
             else:
                 self.lang = reader.head["lang"] if reader.head["lang"] in LANGS else self.lang      # "say" may be empty
-                return {**reader.head, "to": self._to(reader.head), "said": reader.read > 0}
+                return {**reader.head, "to": self._to(reader.head), "person": reader.head["to"] == "person", "said": reader.read > 0}
         return None
 
     def _to(self, head):
-        """The colleague who takes the line: the code's decision."""
+        """The colleague who takes the line, or "person": the code's decision."""
+        if head["to"] == "person" and not (self.words.get("hold") or self.urgent or self.asks):
+            return "person"
         return head["to"] if head["to"] in LINE and head["to"] != self.agent and self.words.get("hands", 0) < HANDS else "none"
 
     def _pronounce(self, sentence, head, known):
@@ -1367,11 +1447,15 @@ class Turn:
             if found := HELP.search(sentence):
                 self.words["warned"] = self.words.get("warned") or ("distress" if re.search("0800|1813", found[0]) else "danger")
             return None
+        if head["to"] == "person" and HELP.search(sentence):        # against what it is told: that sentence comes first, and nothing rings
+            self.urgent = self.words["helped"] = True
         to = self._to(head)
         letter = "" if self.urgent or self.asks else head["letter"].strip()         # none is read (_reply), so none may be announced
         if letter and sentence.endswith("?"):
             return None                 # READ asks
-        if to == "none" and head["to"] not in ("none", self.agent):
+        if to == "person":
+            return None                 # _person says it
+        if to == "none" and head["to"] not in ("none", "person", self.agent):
             return sentence, ['no hand-over is left: "to" is "none", and you answer yourself or propose a letter']
         doubts = self._doubts(sentence, known, to, letter or self.words.get("letter"))
         if to != "none":
@@ -1381,7 +1465,8 @@ class Turn:
             return None
         if doubts:
             return sentence, doubts
-        self.urgent = self.urgent or HELP.search(sentence) is not None
+        if HELP.search(sentence):
+            self.urgent = self.words["helped"] = True
         self.say(guard.aloud(sentence, self.tools.report, self.lang))
         return None
 

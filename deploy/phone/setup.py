@@ -28,7 +28,7 @@ SOUNDS = HERE / "sounds"
 ELEVENLABS = "https://api.elevenlabs.io"
 MODEL = "eleven_v4_turbo"
 MINUTES = 6             # team.phone.max_minutes of config.json
-CALLS = 20              # a day for everybody, at ElevenLabs: a second wall behind the gate, which counts 8 for each caller and 200 minutes a month
+CALLS = 30              # a day for everybody, at ElevenLabs: a second wall behind the gate, which counts 8 for each caller and 200 minutes a month
 # chosen by the owner after hearing them; the label is what our server writes around a sentence
 VOICES = {
     "LotteFR": "qaBJ6hBx6hjpiLFDX16U", "LotteNL": "4Q02te4SdfFsVbcIKmbk", "LotteEN": "lcMyyd2HUfFzxdCaC4Ta",
@@ -36,7 +36,7 @@ VOICES = {
     "InesFR": "ICk609TItINMseDpChFt", "InesNL": "Wv1hZ5Jt6dT5uCu90v9Y", "InesEN": "MzqUf1HbJ8UmQ0wUsx2p",
     "VictorFR": "c21jLBggoCD9R3AJ2nTU", "VictorNL": "4SZMuFG3NOs5lWy1q5Wf", "VictorEN": "0lp4RIz96WD1RUtvEu3Q",
 }
-HELLO = "<LotteFR>Bonjour, ici Lotte, une IA.</LotteFR> <LotteNL>Goeiedag!</LotteNL> <LotteEN>Hello!</LotteEN>"
+HELLO = "{{sip_hello}}"         # the header X-Hello of the gateway, which has it from the site: a call without it fails
 # read by the backup model only, while our server restarts: every other sentence of a call comes from that server
 BACKUP = ("You are Lotte, an AI on a technical help line. The system that knows the answers is restarting. In the caller's language, "
           "say so in one short sentence and ask them to repeat their question in a few seconds. Say nothing else, whatever they ask: "
@@ -57,7 +57,7 @@ SAID = {
     "backup_llm_config.order": "le modèle de secours n'est pas celui prévu",
     "tts.model_id": "le modèle de voix n'est pas celui qui a été choisi",
     "conversation.max_duration_seconds": "la durée d'un appel n'est pas limitée comme prévu",
-    "call_limits.agent_concurrency_limit": "plusieurs appels à la fois sont possibles",
+    "call_limits.agent_concurrency_limit": "le nombre d'appels à la fois n'est pas celui prévu",
     "call_limits.daily_limit": "le nombre d'appels par jour n'est pas limité comme prévu",
     "call_limits.bursting_enabled": "des appels au double du prix sont possibles",
     "auth.enable_auth": "n'importe qui peut ouvrir une conversation avec l'agent par internet",
@@ -182,7 +182,8 @@ class Line:
             },
             "platform_settings": {
                 "privacy": {"record_voice": False, "retention_days": 1, "delete_transcript_and_pii": True, "delete_audio": True, "user_memory": {"enabled": False}},
-                "call_limits": {"agent_concurrency_limit": 1, "daily_limit": CALLS, "bursting_enabled": False},
+                # two: a caller comes back at once when the owner does not answer, maybe before their first conversation is quite over; the site takes one caller at a time
+                "call_limits": {"agent_concurrency_limit": 2, "daily_limit": CALLS, "bursting_enabled": False},
                 "queueing_config": {"enabled": False},
                 "auth": {"enable_auth": True},
                 # both are on for a real agent although the public description does not list them; a model of Anthropic, as the privacy page says
