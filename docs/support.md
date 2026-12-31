@@ -303,11 +303,11 @@ L'appelant retrouve la réponse sur sa page s'il a tapé un code, sinon en rappe
 Avec `"person": "12-21"` et [une ligne sur votre mobile](../deploy/phone/README.md#prendre-les-appels-sur-son-mobile), qui demande une personne entre 12 h et 21 h (heure belge, tous les jours) vous est passé.
 
 1. L'agent dit « J'essaie de vous passer une personne », et l'IA quitte l'appel. Si l'appelant a dit autre chose dans la même phrase, l'agent la lit d'abord : un danger mène au 112, une question à sa réponse.
-2. Votre téléphone sonne 25 secondes, avec le numéro de la ligne : celui de l'appelant n'est jamais montré.
+2. Votre téléphone sonne 25 secondes, avec un de vos propres numéros : celui de l'appelant n'est jamais montré.
 3. Vous décrochez, vous entendez « Appel de la ligne d'aide, tapez 1 pour le prendre ». Tapez **1** : vous êtes en communication, pour 30 minutes au plus. Rien n'est enregistré ni mis par écrit.
 4. Sans ce 1 dans les dix-sept secondes environ (la phrase est dite deux fois), l'agent reprend l'appelant et lui propose de laisser un mot. Un répondeur ne peut donc pas prendre l'appel.
 
-Votre téléphone ne sonne qu'une fois par appel, et jamais pour quelqu'un que la ligne vient d'envoyer vers le 112. Pendant ce temps, les deux canaux d'OVH sont pris : un autre appelant entend « occupé ». Ces minutes ne comptent pas dans `monthly_minutes`. Pour ne plus être dérangé, désactivez le compte de la ligne dans l'application (la fermer ne suffit pas), ou videz `person` et recréez le conteneur.
+Votre téléphone ne sonne qu'une fois par appel, et jamais pour quelqu'un que la ligne vient d'envoyer vers le 112. Pendant ce temps, un autre appelant entend « occupé ». Ces minutes ne comptent pas dans `monthly_minutes`. Pour ne plus être dérangé, désactivez le compte de la ligne dans l'application (la fermer ne suffit pas), ou videz `person` et recréez le conteneur.
 
 ### Ce qui vous revient
 

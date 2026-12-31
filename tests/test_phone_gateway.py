@@ -138,7 +138,7 @@ class GatewayTests(Line):
                 asterisk = self.call({"menu-all": "1", "notice-fr": "1"}, dial=["ANSWER", "BUSY", "ANSWER"][:: 1 if number else 2])
             did = [line for line in asterisk.did if "Dial" in line]
             self.assertEqual(len(did), dials)
-            self.assertEqual([line for line in did if "@ovh" in line], ['EXEC Dial "PJSIP/003220000001@ovh,25,grS(1800)U(person)"'] if number else [])
+            self.assertEqual([line for line in did if "@person" in line], ['EXEC Dial "PJSIP/003220000001@person,25,grS(1800)U(person)"'] if number else [])
             self.assertIn(phone.PERSON["fr"], " ".join(asterisk.did))
             self.assertEqual(steps[-3:], ["person", "end", None])
             self.assertNotIn(CALLER[4:], " ".join(asterisk.did))
@@ -251,6 +251,17 @@ class StartTests(unittest.TestCase):
         self.assertIn(f"password => {phone.derive(KEY, 'sip')}\n", said)
         self.assertNotRegex(re.sub(r"(?m)^;.*", "", said), r"[{}]")
         self.assertIn("client_uri = sip:003220000000@sip.test\n", said)
+
+    def test_the_line_of_the_owner_is_there_only_with_its_number(self):
+        self.assertNotIn("[person]", self.conf("abc"))
+        with mock.patch.object(gateway, "PERSON", "+3220000001"):
+            with self.assertRaises(Exception):
+                self.conf("abc")            # its password is missing
+            (self.keys / "person.password").write_text("x;y\n")
+            said = self.conf("abc")
+        self.assertIn("username = 003220000001\npassword => x\\;y\n", said)
+        self.assertEqual(said.count("type = registration"), 1)
+        self.assertNotRegex(re.sub(r"(?m)^;.*", "", said), r"[{}]")
 
     def test_behind_a_box_elevenlabs_is_told_the_public_address(self):
         """Asterisk binds the machine's own address; the sound of ElevenLabs is sent to the one it is told."""
